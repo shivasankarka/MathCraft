@@ -133,6 +133,23 @@ impl App {
         self.open_path(p);
     }
 
+    pub(crate) fn pick_mathematica(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("Mathematica file", &["wl", "m", "wls"]).pick_file() else { return };
+        self.import_mathematica(&p);
+    }
+
+    /// Translate a Mathematica file into a new, untitled notebook. The file itself is only read.
+    pub(crate) fn import_mathematica(&mut self, p: &std::path::Path) {
+        let imported = std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|text| mathcraft_notebook::import::wolfram(&text));
+        match imported {
+            Ok((text, report)) => {
+                self.open_in_tab(Notebook::from_text(&text), None);
+                self.status = format!("Imported {}: {} of {} statements translated", file_name(p), report.translated, report.statements);
+            }
+            Err(e) => self.status = format!("Could not import {}: {e}", file_name(p)),
+        }
+    }
+
     /// Open a file in a tab, or switch to its tab when it is already open.
     pub(crate) fn open_path(&mut self, p: PathBuf) {
         let same = |d: &Doc| d.path.as_ref().is_some_and(|q| q == &p);
