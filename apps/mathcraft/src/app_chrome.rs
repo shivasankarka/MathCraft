@@ -49,6 +49,9 @@ impl App {
                     if Self::menu_item(ui, theme, &ctx, "Save As…", None) {
                         self.save(true);
                     }
+                    if Self::menu_item(ui, theme, &ctx, "Import Mathematica file…", None) {
+                        self.pick_mathematica();
+                    }
                     if Self::menu_item(ui, theme, &ctx, "Export as HTML…", None) {
                         self.export_html();
                     }
