@@ -139,6 +139,7 @@ enum Cmd {
     Example(usize),
     ExportHtml,
     ExportPdf,
+    ImportMathematica,
     Find,
     GoTo(CellId),
     Quit,
