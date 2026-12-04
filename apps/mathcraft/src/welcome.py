@@ -64,6 +64,8 @@ plot(f, (x, 0, 20))
 # - **Cmd+F** finds and replaces across every cell (match case, whole word); click a line to jump to its cell. The
 #   palette also lists each name a cell defines, so you can jump to where `f` was defined.
 # - File > Open example opens the bundled notebooks (a tour, transforms and special functions, sliders, amplitudes).
+#   File > Import Mathematica file translates a basic subset of `.wl` and `.m` files; what it cannot translate stays as a
+#   comment with the reason.
 #   File > Export as HTML writes the notebook with its results, typeset maths and plots as one page.
 # - Text cells accept `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, `[links](https://example.org)`, `$maths$`,
 #   lists, quotes and `| tables |`.
@@ -480,6 +482,7 @@ contract(gamma_trace(gamma(mu), gamma(nu)) * metric(mu, nu))
 # - `mathcraft-cli eval 'integrate(sin(x)**2, (x, 0, pi))'` evaluates code; `mathcraft-cli run notebook.py` runs a
 #   notebook; `check` looks for problems; `export notebook.py -o out.html` writes a page or Markdown; `repl` is an
 #   interactive prompt.
+# - `mathcraft-cli import file.wl -o notebook.py` translates a Mathematica file.
 # - `mathcraft-cli mcp` serves the engine to AI assistants over MCP, with no access to your files.
 # - The same engine builds to WebAssembly for a web page (the release's `mathcraft-web` zip).
 # - Settings > Strict names makes an unknown name an error instead of a symbol, which catches typos.
