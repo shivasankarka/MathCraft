@@ -7,6 +7,7 @@
 
 pub mod ast;
 mod lower;
+pub mod wolfram;
 
 pub use lower::parse;
 
