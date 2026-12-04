@@ -2,6 +2,11 @@
 
 User-facing changes per version. Planning notes and status live in `refs/` (not tracked).
 
+## 0.7.0 (unreleased)
+
+- Import Mathematica files: File > Import Mathematica file (also in the palette and, on a Mac, the menu bar) and `mathcraft-cli import file.wl [-o out.py]` translate a `.wl`, `.m` or `.wls` file into a notebook. This first version covers arithmetic and operator syntax, `f[x]`, lists and `[[i]]`, `=` and `:=`, `f[x_]` definitions (also with `Module` or `With`), pure functions, `/.`, `Table`, `Do`, `Map`, section and comment markers, and the usual functions for algebra, calculus, solving, special functions, matrices and plots.
+- The importer does not guess. A statement it cannot translate faithfully stays in the notebook as a comment with the reason, and so does everything that depends on it. In particular, arithmetic on lists is refused for now (`2*[1, 2]` would repeat the list in MathCraft), as are definitions with several patterns, conditions (`/;`), `DSolve`, Fourier transforms (the conventions differ), `.nb` notebooks and Wolfram functions outside the table. Translations that behave a little differently (`Solve` returning values instead of rules, `Series` without the `O[x]` term) are listed at the top of the notebook.
+
 ## 0.6.0 (2026-11-27)
 
 - App (macOS): the menus are in the system menu bar at the top of the screen: MathCraft (About, Hide, Quit), File (with Open Recent and Open Example), Edit, Run, View, Settings, Window and Help (which also searches the menus). The toolbar keeps Commands, Functions and Symbols, and the menus that moved are gone from it. Entries show their keys and check marks (view, sidebar, appearance, accent, run mode, strict names, Vim keys); Undo and Redo of cell changes are greyed out when there is nothing to undo. Cut, copy, paste and Cmd+Z stay with the editors. Quit asks about unsaved notebooks like closing the window does. Other systems keep the toolbar menus.
