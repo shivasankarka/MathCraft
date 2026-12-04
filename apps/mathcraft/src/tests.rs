@@ -167,6 +167,28 @@ fn welcome_notebook_renders_and_runs() {
     assert!(show(3).starts_with("<plot"), "{}", show(3));
 }
 
+#[test]
+fn importing_a_mathematica_file_opens_an_untitled_notebook() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    let path = std::env::temp_dir().join(format!("mathcraft-import-{}.wl", std::process::id()));
+    std::fs::write(&path, "f = x^2;\nD[f, x]\nFoo[1]\n").unwrap();
+    app.import_mathematica(&path);
+    std::fs::remove_file(&path).unwrap();
+    assert!(app.cur.path.is_none());
+    assert!(app.status.ends_with("2 of 3 statements translated"), "{}", app.status);
+    let start = Instant::now();
+    while app.busy() || start.elapsed() < Duration::from_millis(200) {
+        frame(&ctx, &mut app);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(start.elapsed() < Duration::from_secs(60), "the imported notebook did not finish running");
+    }
+    let shown: Vec<String> = app.cur.nb.cells().iter().filter_map(|c| c.output.as_ref()?.result.as_ref().ok()?.as_ref().map(ToString::to_string)).collect();
+    assert_eq!(shown, ["2*x"]);
+    app.import_mathematica(std::path::Path::new("/nonexistent/x.wl"));
+    assert!(app.status.starts_with("Could not import x.wl"), "{}", app.status);
+}
+
 /// Every bundled example opens in its own tab, runs to the end without an error, and is listed in the palette.
 #[test]
 fn bundled_examples_open_and_run() {
