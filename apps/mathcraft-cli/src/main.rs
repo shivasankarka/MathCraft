@@ -22,6 +22,7 @@ USAGE:
     mathcraft-cli run <file>         run a notebook or script (cells are marked with `# %%`; `-` reads stdin)
     mathcraft-cli check <file>       look for notebook problems (duplicate names, cycles, syntax errors)
     mathcraft-cli export <file>      run a notebook and write it as Markdown or HTML (to stdout, or -o <out>)
+    mathcraft-cli import <file>      translate a Mathematica file (.wl, .m) into a notebook (to stdout, or -o <out.py>)
     mathcraft-cli repl               interactive prompt
     mathcraft-cli mcp                serve the engine to AI assistants over MCP (stdio)
     mathcraft-cli help               this text
@@ -99,6 +100,7 @@ fn real_main() -> ExitCode {
         ["run", path] => run_file(path, t),
         ["check", path] => check_file(path),
         ["export", path] => export_file(path, &opts),
+        ["import", path] => import_file(path, &opts),
         ["repl"] => repl(t),
         ["mcp"] => mcp(),
         [] | ["help" | "--help" | "-h"] => {
@@ -142,6 +144,37 @@ fn eval(code: &str, timeout: Duration) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// Translate a Wolfram Language file. The report goes to stderr; an existing file is never overwritten.
+fn import_file(path: &str, opts: &Opts) -> ExitCode {
+    let source = match read(path) {
+        Ok(s) => s,
+        Err(c) => return c,
+    };
+    let (notebook, report) = match mathcraft_notebook::import::wolfram(&source) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {path}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    match &opts.out {
+        None => print!("{notebook}"),
+        Some(out) => {
+            let written = std::fs::File::create_new(out).and_then(|mut f| f.write_all(notebook.as_bytes()));
+            if let Err(e) = written {
+                eprintln!("error: cannot write {out}: {e}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    for issue in &report.issues {
+        let kind = if issue.skipped { "not translated" } else { "note" };
+        eprintln!("line {}: {kind}: {}", issue.line, issue.message);
+    }
+    eprintln!("{} of {} statements translated", report.translated, report.statements);
+    ExitCode::SUCCESS
 }
 
 fn read(path: &str) -> Result<String, ExitCode> {
