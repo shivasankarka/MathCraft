@@ -112,6 +112,10 @@ them with `x, y = symbols('x y')`, or turn on *Strict* in Settings to require it
 - **Plots:** curves, scatter, bar charts and histograms, with pan and zoom.
 - **Command line:** `mathcraft-cli eval 'integrate(sin(x)**2, (x, 0, pi))'`, `run`, `check`, and
   `export notebook.py -o notebook.html` (also Markdown).
+- **Mathematica files:** File > Import Mathematica file, or `mathcraft-cli import file.wl -o notebook.py`, translates a
+  `.wl` or `.m` file into a notebook. It covers a basic subset (definitions, calculus, algebra, solving, tables, matrices,
+  plots); anything it cannot translate faithfully stays as a comment with the reason. Arithmetic on lists, pattern-based
+  definitions and `.nb` notebooks are not supported yet.
 - **For AI tools:** `mathcraft-cli mcp` runs an MCP server so an AI assistant can evaluate expressions and check notebooks.
 - **Editing:** optional Vim keys (Settings, with marks and macros), the system menu bar on a Mac, a Text view of the whole file, tabs, a folder sidebar, find and replace across cells (Cmd+F), light and dark themes.
 - **Sharing:** File > Export as HTML writes the notebook with its results, typeset maths and plots as one page, and Export as PDF as A4 pages; File > Open example opens the bundled notebooks.
