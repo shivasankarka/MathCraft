@@ -694,6 +694,11 @@ pub fn call(it: &mut Interp<'_>, name: &'static str, a: Args) -> R<Value> {
         }
         "binomial" => {
             a.limits(name, 2, 2)?;
+            let symbolic =
+                |i: usize| a.get(i).ok().and_then(|v| if let Value::Expr(e) = v { Some(e.clone()) } else { None }).filter(|e| !e.free_symbols().is_empty());
+            if symbolic(0).is_some() || symbolic(1).is_some() {
+                return Ok(Value::from_expr(symbolic_binomial(&a.expr(0)?, &a.expr(1)?)?));
+            }
             let (n, k) = (a.int(0)?, a.int(1)?);
             if n < 0 || k < 0 || k > n {
                 return Ok(Value::int(0));
@@ -1061,7 +1066,9 @@ pub fn call(it: &mut Interp<'_>, name: &'static str, a: Args) -> R<Value> {
                 match spec {
                     Value::Tuple(t) | Value::List(t) => {
                         let [x, lo, hi] = t.as_slice() else { return err("a definite integral is written integrate(f, (x, a, b))") };
-                        cur = alg::integrate_definite(&cur, &as_symbol(x)?, &lo.to_expr()?, &hi.to_expr()?)?;
+                        let (x, lo, hi) = (as_symbol(x)?, lo.to_expr()?, hi.to_expr()?);
+                        let asm = it.assumptions(&[&cur, &lo, &hi]);
+                        cur = alg::refine(&alg::integrate_definite_with(&cur, &x, &lo, &hi, &asm)?, &asm)?;
                     }
                     other => {
                         let x = as_symbol(other)?;
@@ -1105,7 +1112,7 @@ pub fn call(it: &mut Interp<'_>, name: &'static str, a: Args) -> R<Value> {
         }
         "doit" => {
             a.limits(name, 1, 1)?;
-            let out = broadcast(a.get(0)?, &mut |e| doit(e))?;
+            let out = broadcast(a.get(0)?, &mut |e| doit(e, &it.assumptions(&[e])))?;
             check_depth(it, out)
         }
         "limit" => {
@@ -1122,7 +1129,9 @@ pub fn call(it: &mut Interp<'_>, name: &'static str, a: Args) -> R<Value> {
                 },
                 Some(_) => return err("dir must be the string '+', '-' or '+-'"),
             };
-            it.checked(alg::limit_side(&a.expr(0)?, &as_symbol(a.get(1)?)?, &a.expr(2)?, side)?)
+            let (f, x, at) = (a.expr(0)?, as_symbol(a.get(1)?)?, a.expr(2)?);
+            let asm = it.assumptions(&[&f, &at]);
+            it.checked(alg::refine(&alg::limit_side_with(&f, &x, &at, side, &asm)?, &asm)?)
         }
         "latex" => {
             a.limits(name, 1, 1)?;
@@ -1648,15 +1657,34 @@ fn plot(a: &Args) -> R<Value> {
     Ok(Value::Plot(Arc::new(PlotSpec { series, x_label: x.to_string(), x_ticks: Vec::new() })))
 }
 
+/// `binomial(n, k)` with symbols: `n*(n - 1)/2` for a small whole `k`, otherwise through Gamma as `factorial` does.
+fn symbolic_binomial(n: &Expr, k: &Expr) -> Result<Expr, EvalError> {
+    match k.as_i64() {
+        Some(j) if j < 0 => Ok(Expr::zero()),
+        Some(j) if j <= 20 => {
+            let mut factors = Vec::new();
+            for i in 0..j {
+                factors.push(Expr::add(vec![n.clone(), Expr::int(-i)]).div(&Expr::int(i + 1)));
+            }
+            Ok(Expr::mul(factors))
+        }
+        _ => {
+            let gamma = |u: &Expr| Expr::call("Gamma", vec![Expr::add(vec![u.clone(), Expr::one()])]);
+            let rest = Expr::add(vec![n.clone(), k.neg()]);
+            Ok(gamma(n).div(&Expr::mul(vec![gamma(k), gamma(&rest)])))
+        }
+    }
+}
+
 /// Evaluate the `Integral`, `Sum`, `Limit` and `Derivative` objects inside `e`; one with no closed form stays as it is.
-fn doit(e: &Expr) -> Result<Expr, EvalError> {
-    let inner = e.map_children(|c| doit(c).map_err(|x| mathcraft_core::MathError::unsupported(x.to_string())))?;
+fn doit(e: &Expr, asm: &alg::Assumptions) -> Result<Expr, EvalError> {
+    let inner = e.map_children(|c| doit(c, asm).map_err(|x| mathcraft_core::MathError::unsupported(x.to_string())))?;
     let Kind::Call(name, args) = inner.kind() else { return Ok(inner) };
     Ok(match (&**name, args.as_slice()) {
         ("Integral", [f, x]) => alg::integrate(f, x)?.unwrap_or(inner),
-        ("Integral", [f, x, lo, hi]) => alg::integrate_definite(f, x, lo, hi)?,
+        ("Integral", [f, x, lo, hi]) => alg::integrate_definite_with(f, x, lo, hi, asm)?,
         ("Sum", [f, k, lo, hi]) => alg::summation(f, k, lo, hi)?.unwrap_or(inner),
-        ("Limit", [f, x, a]) => alg::limit(f, x, a)?,
+        ("Limit", [f, x, a]) => alg::limit_side_with(f, x, a, alg::Side::Both, asm)?,
         ("Derivative", [f, x]) => alg::diff(f, x)?,
         ("Derivative", [f, x, n]) => match n.as_i64().and_then(|k| u32::try_from(k).ok()) {
             Some(k) => alg::diff_n(f, x, k)?,
