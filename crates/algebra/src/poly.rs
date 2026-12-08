@@ -431,12 +431,20 @@ pub(crate) fn quadratic_roots(c: &[Expr]) -> MathResult<Vec<Expr>> {
     if disc.as_num().is_some_and(Num::is_zero) {
         return Ok(vec![b.neg().div(&Expr::mul(vec![Expr::int(2), a]))]);
     }
-    let sq = sqrt_discriminant(&disc);
+    let sq = crate::simplify::pull_squares(&sqrt_discriminant(&disc))?;
     let two_a = Expr::mul(vec![Expr::int(2), a]);
     let mut out = Vec::new();
     for s in [Expr::int(-1), Expr::int(1)] {
         let r = Expr::add(vec![b.neg(), Expr::mul(vec![s, sq.clone()])]).div(&two_a);
-        out.push(if numeric { expand(&r)? } else { r });
+        // (2*a + 2*sqrt(b))/2 is a + sqrt(b): divide out when the denominator goes into every term
+        let divided = expand(&r)?;
+        let whole = |t: &Expr| t.split_coeff().0.is_integer();
+        let exact = two_a.is_num()
+            && match divided.kind() {
+                Kind::Add(ts) => ts.iter().all(whole),
+                _ => whole(&divided),
+            };
+        out.push(if numeric || exact { divided } else { r });
     }
     Ok(out)
 }
