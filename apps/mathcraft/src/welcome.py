@@ -169,11 +169,14 @@ coeffs(x**3 - 2*x + 5, x), degree(x**3 - 2*x + 5, x), free_symbols(a*x + b*y)
 
 # %% [markdown]
 # **Assumptions.** Symbols are real by default. Declare more with `symbols('n', positive=True)` (also `negative`,
-# `nonnegative`, `nonpositive`, `nonzero`, `integer`); `refine` and `simplify` use them.
+# `nonnegative`, `nonpositive`, `nonzero`, `integer`); `refine`, `simplify`, `limit` and definite integrals use them.
 
 # %%
 p = symbols('p', positive=True)
 simplify(sqrt(p**2)), simplify(log(p**3)), is_positive(p)
+
+# %%
+integrate(exp(-p*x), (x, 0, oo)), integrate(exp(-p*x**2), (x, -oo, oo)), limit(atan(p*x), x, oo)
 
 # %% [markdown]
 # **Patterns.** A name ending in `_` is a wildcard. `replace` rewrites every match, `pattern_match` shows what each
