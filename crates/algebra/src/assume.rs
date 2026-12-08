@@ -135,6 +135,15 @@ fn num_sign(n: &Num) -> Sign {
     }
 }
 
+/// Advice for a calculation that failed while some parameter (a symbol other than `x`) has no declared sign.
+pub(crate) fn undeclared(es: &[&Expr], x: &Expr, asm: &Assumptions) -> Option<String> {
+    let name = es.iter().flat_map(|e| e.free_symbols()).find(|n| {
+        let constant = matches!(&**n, "pi" | "E" | "I" | "oo");
+        !constant && x.as_sym() != Some(&**n) && asm.get(n).is_none_or(|f| f.sign.is_none())
+    })?;
+    Some(format!("if it depends on the sign of {name}, declare it, e.g. {name} = symbols('{name}', positive=True)"))
+}
+
 /// What can be said about the sign of `e`; `None` when nothing.
 pub fn sign_of(e: &Expr, asm: &Assumptions) -> Option<Sign> {
     match e.kind() {
