@@ -1,5 +1,6 @@
 //! Limits: at finite points (two-sided and one-sided, including poles) and at plus or minus infinity.
 
+use crate::assume::{Assumptions, Sign};
 use crate::calculus::diff;
 use crate::expand::expand;
 use crate::poly::to_poly;
@@ -54,11 +55,30 @@ pub fn limit(e: &Expr, x: &Expr, a: &Expr) -> MathResult<Expr> {
 
 /// Limit of `e` as `x -> a` from the given side. Direct substitution, then L'Hôpital's rule, then the sign of a pole.
 pub fn limit_side(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
+    limit_side_with(e, x, a, side, &Assumptions::new())
+}
+
+/// [`limit_side`] using what is declared about the other symbols: `exp(-k*x)` tends to zero only for positive `k`.
+pub fn limit_side_with(e: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> MathResult<Expr> {
     require_symbol(x)?;
-    if let Some(s) = infinity_sign(a) {
-        return Ok(lim_expr(at_infinity(e, x, s, 0)?));
-    }
-    finite(e, x, a, side)
+    let found = match infinity_sign(a) {
+        Some(s) => at_infinity(e, x, s, 0, asm).map(lim_expr),
+        None => finite(e, x, a, side, asm),
+    };
+    found.map_err(|error| match crate::assume::undeclared(&[e, a], x, asm) {
+        Some(hint) if error.to_string().contains("could not determine") => MathError::unsupported(format!("could not determine the limit; {hint}")),
+        _ => error,
+    })
+}
+
+/// The sign of a constant: numerically, or from what is declared about its symbols.
+fn signed(e: &Expr, asm: &Assumptions) -> Option<i8> {
+    sign_of(e).or_else(|| match crate::assume::sign_of(e, asm)? {
+        Sign::Pos => Some(1),
+        Sign::Neg => Some(-1),
+        Sign::Zero => Some(0),
+        Sign::NonNeg | Sign::NonPos => None,
+    })
 }
 
 /// `tan(u)` as `sin(u)/cos(u)`, so that poles at odd multiples of pi/2 show up as a division by zero.
@@ -76,8 +96,8 @@ fn has_abs(e: &Expr) -> bool {
 
 /// Replaces `abs(u)` by `u` or `-u` according to the sign of `u` just to the given side of `a` (the sign of `u(a)`, or of
 /// its first non-zero derivative there). Needs a one-sided limit.
-fn resolve_abs(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
-    let inner = e.map_children(|c| resolve_abs(c, x, a, side))?;
+fn resolve_abs(e: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> MathResult<Expr> {
+    let inner = e.map_children(|c| resolve_abs(c, x, a, side, asm))?;
     let Kind::Call(name, args) = inner.kind() else { return Ok(inner) };
     let ([u], "abs") = (args.as_slice(), &**name) else { return Ok(inner) };
     if !u.contains(x) {
@@ -87,7 +107,7 @@ fn resolve_abs(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
     for k in 0..=8u32 {
         let v = expand(&subs(&d, &[(x.clone(), a.clone())])?)?;
         if !is_zero_expr(&v)? {
-            let Some(sign) = sign_of(&v) else { return Ok(inner) };
+            let Some(sign) = signed(&v, asm) else { return Ok(inner) };
             let flip = if side == Side::Left && k % 2 == 1 { -1 } else { 1 };
             return Ok(if sign * flip > 0 { u.clone() } else { u.neg() });
         }
@@ -96,14 +116,14 @@ fn resolve_abs(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
     Ok(inner)
 }
 
-fn finite(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
+fn finite(e: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> MathResult<Expr> {
     let mut e = tan_as_ratio(e)?;
     if side == Side::Both && has_abs(&e) {
-        let (r, l) = (finite(&e, x, a, Side::Right)?, finite(&e, x, a, Side::Left)?);
+        let (r, l) = (finite(&e, x, a, Side::Right, asm)?, finite(&e, x, a, Side::Left, asm)?);
         return if r == l { Ok(r) } else { Err(MathError::domain("the limit differs on the two sides; give a side, e.g. dir='+'")) };
     }
     if side != Side::Both {
-        e = resolve_abs(&e, x, a, side)?;
+        e = resolve_abs(&e, x, a, side, asm)?;
     }
     let e = &e;
     let at = |t: &Expr| subs(t, &[(x.clone(), a.clone())]);
@@ -111,7 +131,7 @@ fn finite(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
     if !has_singularity(&direct) {
         return Ok(direct);
     }
-    if let Some(l) = structural(e, x, a, side) {
+    if let Some(l) = structural(e, x, a, side, asm) {
         return Ok(lim_expr(l));
     }
     let (mut num, mut den) = split_fraction(e);
@@ -119,25 +139,25 @@ fn finite(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
         let n0 = expand(&at(&num)?)?;
         let d0 = expand(&at(&den)?)?;
         if has_singularity(&n0) || has_singularity(&d0) {
-            return via_infinity(e, x, a, side);
+            return via_infinity(e, x, a, side, asm);
         }
         if !d0.is_zero() {
             return Ok(n0.div(&d0));
         }
         if !n0.is_zero() && !is_zero_expr(&n0)? {
-            return pole(&n0, &den, x, a, side);
+            return pole(&n0, &den, x, a, side, asm);
         }
         num = diff(&num, x)?;
         den = diff(&den, x)?;
     }
-    via_infinity(e, x, a, side)
+    via_infinity(e, x, a, side, asm)
 }
 
 /// The limit of a sum, product or function value from the limits of its parts, when one of them is infinite (so that
 /// substitution fails) and the combination is unambiguous: `atan(tan(x/2))` at `pi` from the left, `2*atan(..)/3`.
-fn structural(e: &Expr, x: &Expr, a: &Expr, side: Side) -> Option<Lim> {
+fn structural(e: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> Option<Lim> {
     let part = |t: &Expr| -> Option<Lim> {
-        match finite(t, x, a, side).ok()? {
+        match finite(t, x, a, side, asm).ok()? {
             v if v == Expr::infinity() => Some(Lim::Inf(1)),
             v if v == Expr::infinity().neg() => Some(Lim::Inf(-1)),
             v if has_singularity(&v) => None,
@@ -170,8 +190,8 @@ fn structural(e: &Expr, x: &Expr, a: &Expr, side: Side) -> Option<Lim> {
                 return Some(Lim::Fin(Expr::mul(values)));
             }
             // every finite factor needs a known non-zero sign
-            let known = values.iter().all(|v| sign_of(v).is_some_and(|s| s != 0));
-            known.then(|| Lim::Inf(sign * values.iter().filter_map(sign_of).product::<i8>()))
+            let known = values.iter().all(|v| signed(v, asm).is_some_and(|s| s != 0));
+            known.then(|| Lim::Inf(sign * values.iter().filter_map(|v| signed(v, asm)).product::<i8>()))
         }
         Kind::Add(ts) => {
             let (mut dir, mut values) = (0i8, Vec::new());
@@ -190,12 +210,12 @@ fn structural(e: &Expr, x: &Expr, a: &Expr, side: Side) -> Option<Lim> {
 
 /// Last resort at a finite point: put `x = a + 1/t` and take `t -> +-oo`, where the growth rules (exp, log, powers,
 /// `0 * oo`) are stronger than L'Hôpital's rule on the original expression.
-fn via_infinity(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
+fn via_infinity(e: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> MathResult<Expr> {
     let t = Expr::sym("t_limit");
     let go = |s: i8| -> MathResult<Expr> {
         let inv = Expr::pow(&t, &Expr::int(-1));
         let moved = subs(e, &[(x.clone(), Expr::add(vec![a.clone(), inv]))])?;
-        Ok(lim_expr(at_infinity(&moved, &t, s, 0)?))
+        Ok(lim_expr(at_infinity(&moved, &t, s, 0, asm)?))
     };
     if e.contains(&t) {
         return Err(unsupported());
@@ -212,8 +232,8 @@ fn via_infinity(e: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
 
 /// The numerator is a non-zero `n0` at `a` and the denominator vanishes there: the result is `+oo` or `-oo`, decided by
 /// the signs of the numerator and of the denominator's first non-zero derivative.
-fn pole(n0: &Expr, den: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Expr> {
-    let sn = sign_of(n0).ok_or_else(unsupported)?;
+fn pole(n0: &Expr, den: &Expr, x: &Expr, a: &Expr, side: Side, asm: &Assumptions) -> MathResult<Expr> {
+    let sn = signed(n0, asm).ok_or_else(unsupported)?;
     let mut d = den.clone();
     for k in 1..=12u32 {
         d = diff(&d, x)?;
@@ -221,7 +241,7 @@ fn pole(n0: &Expr, den: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Exp
         if is_zero_expr(&v)? {
             continue;
         }
-        let sc = sign_of(&v).ok_or_else(unsupported)?;
+        let sc = signed(&v, asm).ok_or_else(unsupported)?;
         let odd = k % 2 == 1;
         let flip = match side {
             Side::Right => 1,
@@ -239,7 +259,7 @@ fn pole(n0: &Expr, den: &Expr, x: &Expr, a: &Expr, side: Side) -> MathResult<Exp
 
 // ---- infinity ----------------------------------------------------------------------------------------------------
 
-fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
+fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32, asm: &Assumptions) -> MathResult<Lim> {
     guard(e)?;
     if depth > MAX_DEPTH {
         return Err(unsupported());
@@ -254,7 +274,7 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
         Kind::Add(ts) => {
             let (mut fin, mut inf): (Vec<Expr>, Option<i8>) = (Vec::new(), None);
             for t in ts {
-                match at_infinity(t, x, s, depth + 1)? {
+                match at_infinity(t, x, s, depth + 1, asm)? {
                     Lim::Fin(v) => fin.push(v),
                     Lim::Inf(d) => match inf {
                         None => inf = Some(d),
@@ -262,7 +282,7 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
                         // a polynomial: the leading term decides
                         Some(_) if let Some(c) = to_poly(e, x)? => {
                             let n = c.len().saturating_sub(1);
-                            let sign = c.last().and_then(sign_of).ok_or_else(unsupported)?;
+                            let sign = c.last().and_then(|c| signed(c, asm)).ok_or_else(unsupported)?;
                             let flip = if s < 0 && n % 2 == 1 { -1 } else { 1 };
                             return Ok(Lim::Inf(sign * flip));
                         }
@@ -270,28 +290,28 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
                         Some(_)
                             if depth < MAX_DEPTH / 2
                                 && let Some(q) = sqrt_conjugate(ts)
-                                && let Ok(l) = at_infinity(&q, x, s, depth + 8) =>
+                                && let Ok(l) = at_infinity(&q, x, s, depth + 8, asm) =>
                         {
                             return Ok(l);
                         }
                         // oo - oo between logarithms with the same coefficient: c*log(A) - c*log(B) = c*log(A/B)
                         Some(_) if depth < MAX_DEPTH / 2 && merge_logs(ts).is_some() => {
                             return match merge_logs(ts) {
-                                Some(m) => at_infinity(&m, x, s, depth + 8),
+                                Some(m) => at_infinity(&m, x, s, depth + 8, asm),
                                 None => Err(unsupported()),
                             };
                         }
                         // oo - oo with radicals: factor the dominant power out of each root, then out of the sum.
                         Some(_) if s > 0 && depth < MAX_DEPTH / 2 && factor_out_x(e, x)?.is_some() => {
                             return match factor_out_x(e, x)? {
-                                Some(f) => at_infinity(&f, x, s, depth + 8),
+                                Some(f) => at_infinity(&f, x, s, depth + 8, asm),
                                 None => Err(unsupported()),
                             };
                         }
                         // oo - oo: combine into one fraction and use L'Hôpital.
                         Some(_) => {
                             let (n, d) = crate::rational::together(e)?;
-                            return if d.is_one() { Err(unsupported()) } else { ratio(&n, &d, x, s, depth + 1) };
+                            return if d.is_one() { Err(unsupported()) } else { ratio(&n, &d, x, s, depth + 1, asm) };
                         }
                     },
                 }
@@ -301,15 +321,15 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
         Kind::Mul(fs) => {
             let (num, den) = split_fraction(e);
             if !den.is_one() {
-                if is_bounded(&num, x) && matches!(at_infinity(&den, x, s, depth + 1), Ok(Lim::Inf(_))) {
+                if is_bounded(&num, x) && matches!(at_infinity(&den, x, s, depth + 1, asm), Ok(Lim::Inf(_))) {
                     return Ok(Lim::Fin(Expr::zero()));
                 }
-                return ratio(&num, &den, x, s, depth + 1);
+                return ratio(&num, &den, x, s, depth + 1, asm);
             }
             let (mut finite, mut zeros, mut infs, mut sign) = (Vec::new(), Vec::new(), Vec::new(), 1i8);
             let mut bounded = false;
             for f in fs {
-                let lim = match at_infinity(f, x, s, depth + 1) {
+                let lim = match at_infinity(f, x, s, depth + 1, asm) {
                     Err(_) if is_bounded(f, x) => {
                         bounded = true;
                         continue;
@@ -336,9 +356,9 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
                 // 0 * oo: write it as a quotient (either way round) and use L'Hôpital.
                 let (zero, inf) = (Expr::mul(zeros), Expr::mul(infs));
                 let inverse = |t: &Expr| Expr::pow(t, &Expr::int(-1));
-                return ratio(&inf, &inverse(&zero), x, s, depth + 1).or_else(|_| ratio(&zero, &inverse(&inf), x, s, depth + 1));
+                return ratio(&inf, &inverse(&zero), x, s, depth + 1, asm).or_else(|_| ratio(&zero, &inverse(&inf), x, s, depth + 1, asm));
             }
-            let c = sign_of(&Expr::mul(finite)).ok_or_else(unsupported)?;
+            let c = signed(&Expr::mul(finite), asm).ok_or_else(unsupported)?;
             Ok(Lim::Inf(sign * c))
         }
         Kind::Pow(b, k) => {
@@ -349,9 +369,9 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
                     // x-dependent base and exponent: b ** k = exp(k * log(b)).
                     let log_b = Expr::call("log", vec![b.clone()]);
                     let rewritten = Expr::pow(&Expr::e(), &Expr::mul(vec![k.clone(), log_b]));
-                    return if depth < MAX_DEPTH / 2 { at_infinity(&rewritten, x, s, depth + 8) } else { Err(unsupported()) };
+                    return if depth < MAX_DEPTH / 2 { at_infinity(&rewritten, x, s, depth + 8, asm) } else { Err(unsupported()) };
                 };
-                return Ok(match at_infinity(k, x, s, depth + 1)? {
+                return Ok(match at_infinity(k, x, s, depth + 1, asm)? {
                     Lim::Fin(v) => Lim::Fin(Expr::pow(b, &v)),
                     Lim::Inf(d) => {
                         let up = (base > 1.0) == (d > 0);
@@ -365,8 +385,15 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
                     }
                 });
             }
-            let kn = k.as_num().ok_or_else(unsupported)?;
-            match at_infinity(b, x, s, depth + 1)? {
+            let Some(kn) = k.as_num() else {
+                // x ** p with a declared sign for p
+                return match (at_infinity(b, x, s, depth + 1, asm)?, signed(k, asm)) {
+                    (Lim::Inf(1), Some(1)) => Ok(Lim::Inf(1)),
+                    (Lim::Inf(1), Some(-1)) => Ok(Lim::Fin(Expr::zero())),
+                    _ => Err(unsupported()),
+                };
+            };
+            match at_infinity(b, x, s, depth + 1, asm)? {
                 Lim::Fin(v) if kn.is_negative() && is_zero_expr(&v)? => Err(unsupported()),
                 Lim::Fin(v) => Ok(Lim::Fin(Expr::pow(&v, k))),
                 Lim::Inf(_) if kn.is_negative() => Ok(Lim::Fin(Expr::zero())),
@@ -377,7 +404,7 @@ fn at_infinity(e: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
         }
         Kind::Call(name, args) => {
             let [u] = args.as_slice() else { return Err(unsupported()) };
-            let lu = at_infinity(u, x, s, depth + 1)?;
+            let lu = at_infinity(u, x, s, depth + 1, asm)?;
             match (&**name, lu) {
                 ("log", Lim::Fin(v)) if v.is_zero() => Ok(Lim::Inf(-1)),
                 (_, Lim::Fin(v)) => Ok(Lim::Fin(Expr::call(name, vec![v]))),
@@ -518,10 +545,10 @@ fn factor_out_x(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
 }
 
 /// `num / den` at infinity: compare the limits of both, using L'Hôpital's rule for `oo/oo` and `0/0`.
-fn ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim> {
+fn ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32, asm: &Assumptions) -> MathResult<Lim> {
     let (mut n, mut d) = (num.clone(), den.clone());
     for _ in 0..MAX_ROUNDS {
-        match (at_infinity(&n, x, s, depth)?, at_infinity(&d, x, s, depth)?) {
+        match (at_infinity(&n, x, s, depth, asm)?, at_infinity(&d, x, s, depth, asm)?) {
             (Lim::Fin(a), Lim::Fin(b)) => {
                 if !is_zero_expr(&b)? {
                     return Ok(Lim::Fin(a.div(&b)));
@@ -535,7 +562,7 @@ fn ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32) -> MathResult<Lim>
                 if is_zero_expr(&b)? {
                     return Err(unsupported());
                 }
-                return Ok(Lim::Inf(t * sign_of(&b).ok_or_else(unsupported)?));
+                return Ok(Lim::Inf(t * signed(&b, asm).ok_or_else(unsupported)?));
             }
             (Lim::Inf(_), Lim::Inf(_)) => {}
         }
