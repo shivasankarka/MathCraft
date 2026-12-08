@@ -194,3 +194,13 @@ fn one_bad_line_loses_only_itself() {
     let out = run("a = 1\nb = a /; True\nc = a + 1\n");
     assert_eq!((out.statements, out.translated), (3, 2));
 }
+
+#[test]
+fn notebook_files_are_refused_with_advice() {
+    for source in
+        ["(*^\n::[ Information ]\n^*)\n", "(* Content-type: application/vnd.wolfram.mathematica *)\nNotebook[{}]", "\nNotebook[{Cell[\"x\", \"Input\"]}]"]
+    {
+        let error = import(source, &[]).err().unwrap_or_default();
+        assert!(error.contains("notebook file"), "{source:?} gave {error:?}");
+    }
+}
