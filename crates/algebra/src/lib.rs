@@ -28,7 +28,7 @@ mod trig;
 mod util;
 
 pub use assume::{Assumptions, Facts, Sign, admissible, is_integer, is_nonzero, refine, sign_of, simplify_with};
-pub use calculus::{diff, diff_n, integrate, integrate_definite, series};
+pub use calculus::{diff, diff_n, integrate, integrate_definite, integrate_definite_with, series};
 pub use complex::{abs as complex_abs, arg as complex_arg, atan2, conjugate, parts as complex_parts, rewrite_exp, rewrite_trig};
 pub use expand::expand;
 pub use extension::factor_over;
@@ -47,7 +47,7 @@ pub fn poly_lcm(a: &mathcraft_core::Expr, b: &mathcraft_core::Expr) -> mathcraft
 pub use fourier::{fourier, inverse_fourier};
 pub use inequality::solve_inequality;
 pub use laplace::{inverse_laplace, laplace};
-pub use limits::{Side, limit, limit_side};
+pub use limits::{Side, limit, limit_side, limit_side_with};
 pub use ode::{apply_conditions, dsolve};
 pub use ode_laplace::dsolve_laplace;
 pub use pattern::{Bindings, find_all, match_expr, replace};
