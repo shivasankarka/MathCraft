@@ -1,5 +1,6 @@
 //! Differentiation, integration, series and limits.
 
+use crate::assume::{Assumptions, Sign};
 use crate::expand::expand;
 use crate::poly::{linear_in, to_poly};
 use crate::rational::together_deep;
@@ -525,6 +526,11 @@ fn complete_square(q: &Expr, x: &Expr) -> MathResult<Option<(Expr, Expr, Expr)>>
     if [c0, c1, c2].iter().any(|t| t.as_num().is_none_or(|n| !n.is_exact())) || c2.is_zero() {
         return Ok(None);
     }
+    square_form(c0, c1, c2)
+}
+
+/// [`complete_square`] with coefficients that may hold parameters.
+fn square_form(c0: &Expr, c1: &Expr, c2: &Expr) -> MathResult<Option<(Expr, Expr, Expr)>> {
     let h = c1.div(&Expr::mul(vec![Expr::int(2), c2.clone()]));
     let d = expand(&Expr::add(vec![c0.clone(), Expr::mul(vec![c2.clone(), Expr::pow(&h, &Expr::int(2))]).neg()]))?;
     Ok(Some((c2.clone(), h, d)))
@@ -691,6 +697,49 @@ fn gaussian(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
     let v = Expr::add(vec![x.clone(), h]);
     let scale = Expr::mul(vec![Expr::pow(&Expr::e(), &d), Expr::pow(&Expr::pi(), &Expr::half()), Expr::half()]).div(&r);
     Ok(Some(Expr::mul(vec![scale, Expr::call(name, vec![Expr::mul(vec![r, v])])])))
+}
+
+/// Antiderivatives that need the sign of a parameter: `c*exp(a*(x + h)**2 + d)` with negative `a`, and
+/// `c/(a*(x + h)**2 + d)` with positive `a` and `d`.
+fn with_parameters(e: &Expr, x: &Expr, asm: &Assumptions) -> MathResult<Option<Expr>> {
+    let factors = match e.kind() {
+        Kind::Mul(fs) => fs.clone(),
+        _ => vec![e.clone()],
+    };
+    let (vars, consts): (Vec<Expr>, Vec<Expr>) = factors.into_iter().partition(|f| f.contains(x));
+    let [core] = vars.as_slice() else { return Ok(None) };
+    let Kind::Pow(b, k) = core.kind() else { return Ok(None) };
+    let sign = |u: &Expr| crate::assume::sign_of(u, asm);
+    let quadratic = |q: &Expr| -> MathResult<Option<(Expr, Expr, Expr)>> {
+        let Some(c) = to_poly(q, x)? else { return Ok(None) };
+        let [c0, c1, c2] = c.as_slice() else { return Ok(None) };
+        square_form(c0, c1, c2)
+    };
+    let root = |u: &Expr| Expr::pow(u, &Expr::half());
+    let found = if b.as_sym() == Some(mathcraft_core::expr::SYM_E) {
+        let Some((a, h, d)) = quadratic(k)? else { return Ok(None) };
+        if sign(&a) != Some(Sign::Neg) {
+            return Ok(None);
+        }
+        // sqrt(1/(2*s**2)) as sqrt(2)/(2*s) when s is known positive
+        let width = a.neg();
+        let r = match width.kind() {
+            Kind::Mul(fs) if fs.iter().all(|f| sign(f) == Some(Sign::Pos)) => Expr::mul(fs.iter().map(&root).collect()),
+            _ => root(&width),
+        };
+        let r = crate::assume::refine(&r, asm)?;
+        let erf = Expr::call("erf", vec![Expr::mul(vec![r.clone(), Expr::add(vec![x.clone(), h])])]);
+        Expr::mul(vec![Expr::pow(&Expr::e(), &d), root(&Expr::pi()), Expr::half(), erf]).div(&r)
+    } else {
+        let Some((a, h, d)) = (if k.as_i64() == Some(-1) { quadratic(b)? } else { None }) else { return Ok(None) };
+        if sign(&a) != Some(Sign::Pos) || sign(&d) != Some(Sign::Pos) {
+            return Ok(None);
+        }
+        let (ra, rd) = (root(&a), root(&d));
+        let atan = Expr::call("atan", vec![Expr::mul(vec![ra.clone(), Expr::add(vec![x.clone(), h])]).div(&rd)]);
+        atan.div(&Expr::mul(vec![ra, rd]))
+    };
+    Ok(Some(Expr::mul(vec![Expr::mul(consts), found])))
 }
 
 /// `(is_sin, u)` when `e` is `sin(u)` or `cos(u)`.
@@ -933,13 +982,7 @@ enum End {
 /// Real points in `[lo, hi]` where the integrand may blow up: zeros of its denominator, and of the cosine or sine
 /// under `tan`, `sec`, `cot` and `csc`. Trigonometric zeros are the principal ones (one period), so a long interval can miss some.
 fn poles_between(e: &Expr, x: &Expr, lo: f64, hi: f64) -> Vec<(f64, Expr)> {
-    let mut dens = Vec::new();
-    if let Ok((_, den)) = together_deep(e)
-        && den.contains(x)
-    {
-        dens.push(den);
-    }
-    trig_denominators(e, x, &mut dens);
+    let dens = denominators(e, x);
     let none = |_: &str| None;
     let mut out: Vec<(f64, Expr)> = Vec::new();
     for d in dens {
@@ -955,6 +998,117 @@ fn poles_between(e: &Expr, x: &Expr, lo: f64, hi: f64) -> Vec<(f64, Expr)> {
     }
     out.sort_by(|p, q| p.0.total_cmp(&q.0));
     out
+}
+
+/// What can vanish below the integrand.
+fn denominators(e: &Expr, x: &Expr) -> Vec<Expr> {
+    let mut dens = Vec::new();
+    if let Ok((_, den)) = together_deep(e)
+        && den.contains(x)
+    {
+        dens.push(den);
+    }
+    trig_denominators(e, x, &mut dens);
+    dens
+}
+
+/// `to - from` for the ends of an interval, which may be infinite.
+fn sign_between(from: &Expr, to: &Expr, asm: &Assumptions) -> Option<Sign> {
+    let minus_oo = Expr::infinity().neg();
+    if *to == Expr::infinity() || *from == minus_oo {
+        return Some(Sign::Pos);
+    }
+    if *from == Expr::infinity() || *to == minus_oo {
+        return Some(Sign::Neg);
+    }
+    let difference = Expr::add(vec![to.clone(), from.neg()]);
+    match crate::util::sign_of(&difference) {
+        Some(1) => Some(Sign::Pos),
+        Some(-1) => Some(Sign::Neg),
+        Some(_) => Some(Sign::Zero),
+        None => crate::assume::sign_of(&difference, asm),
+    }
+}
+
+/// `i` times something real and not zero (also written as the root of a negative), plus anything real: off the real axis.
+fn is_complex(r: &Expr, asm: &Assumptions) -> bool {
+    let terms = match r.kind() {
+        Kind::Add(ts) => ts.clone(),
+        _ => vec![r.clone()],
+    };
+    let imaginary_unit =
+        |f: &Expr| *f == Expr::imag() || matches!(f.kind(), Kind::Pow(b, k) if half_odd(k).is_some() && crate::assume::sign_of(b, asm) == Some(Sign::Neg));
+    let mut off_axis = 0;
+    for term in &terms {
+        let factors = match term.kind() {
+            Kind::Mul(fs) => fs.clone(),
+            _ => vec![term.clone()],
+        };
+        if factors.iter().filter(|f| imaginary_unit(f)).count() == 1
+            && factors.iter().all(|f| imaginary_unit(f) || matches!(crate::assume::sign_of(f, asm), Some(Sign::Pos | Sign::Neg)))
+        {
+            off_axis += 1;
+        } else if !is_real(term, asm) {
+            return false;
+        }
+    }
+    off_axis == 1
+}
+
+/// Whether `r` is certainly real: no `i`, and roots and logarithms only of what cannot be negative.
+fn is_real(r: &Expr, asm: &Assumptions) -> bool {
+    let here = match r.kind() {
+        Kind::Pow(b, k) if k.as_num().is_none_or(|n| !n.is_integer()) => matches!(crate::assume::sign_of(b, asm), Some(Sign::Pos | Sign::NonNeg | Sign::Zero)),
+        Kind::Call(name, args) if &**name == "log" => args.first().is_some_and(|u| crate::assume::sign_of(u, asm) == Some(Sign::Pos)),
+        _ => *r != Expr::imag(),
+    };
+    here && r.children().iter().all(|c| is_real(c, asm))
+}
+
+/// A quadratic `a*(x + h)**2 + d` with `a` and `d` of the same sign.
+fn never_zero(q: &Expr, x: &Expr, asm: &Assumptions) -> MathResult<bool> {
+    let Some(c) = to_poly(q, x)? else { return Ok(false) };
+    let [c0, c1, c2] = c.as_slice() else { return Ok(false) };
+    let Some((a, _, d)) = square_form(c0, c1, c2)? else { return Ok(false) };
+    let sign = |u: &Expr| crate::assume::sign_of(u, asm);
+    Ok(matches!((sign(&a), sign(&d)), (Some(Sign::Pos), Some(Sign::Pos)) | (Some(Sign::Neg), Some(Sign::Neg))))
+}
+
+/// Poles whose position involves a parameter, which the numeric search cannot place: those known to lie inside the
+/// interval. When the declared signs do not settle where one lies, the integral has no single answer.
+fn symbolic_poles(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Assumptions) -> MathResult<Vec<Expr>> {
+    let mut inside: Vec<Expr> = Vec::new();
+    for den in denominators(e, x) {
+        // a denominator of one sign everywhere, such as (x + 1)**2 + a with positive a, has no poles
+        if matches!(crate::assume::sign_of(&den, asm), Some(Sign::Pos | Sign::Neg)) || never_zero(&den, x, asm)? {
+            continue;
+        }
+        let Ok(roots) = crate::solve::solve(&den, x) else { continue };
+        for r in roots {
+            let parameter = r.free_symbols().iter().any(|n| !matches!(&**n, "pi" | "E" | "I" | "oo"));
+            let ends_known = [a, b].iter().all(|end| end.free_symbols().iter().all(|n| matches!(&**n, "pi" | "E" | "oo")));
+            if is_complex(&r, asm) || (!parameter && ends_known) {
+                continue;
+            }
+            let real = !parameter || is_real(&r, asm);
+            let (above, below) = if real { (sign_between(a, &r, asm), sign_between(&r, b, asm)) } else { (None, None) };
+            let positive = |s: Option<Sign>| s == Some(Sign::Pos);
+            let negative = |s: Option<Sign>| s == Some(Sign::Neg);
+            // a root at an end, or beyond one, is left to the one-sided limits there
+            let outside = [above, below].contains(&Some(Sign::Zero))
+                || (matches!(above, Some(Sign::Neg | Sign::NonPos)) && positive(below))
+                || (positive(above) && matches!(below, Some(Sign::Neg | Sign::NonPos)));
+            if (positive(above) && positive(below)) || (negative(above) && negative(below)) {
+                if !inside.contains(&r) {
+                    inside.push(r);
+                }
+            } else if !outside && parameter {
+                let hint = crate::assume::undeclared(&[&r], x, asm).unwrap_or_else(|| "give the parameter a value".to_string());
+                return Err(MathError::unsupported(format!("whether the pole at {x} = {r} lies inside the interval is not known; {hint}")));
+            }
+        }
+    }
+    Ok(inside)
 }
 
 /// Points strictly inside `(lo, hi)` where the argument of a `tan` in `f` (linear in `x`) is an odd multiple of `pi/2`.
@@ -1018,23 +1172,37 @@ pub(crate) fn trig_denominators(e: &Expr, x: &Expr, out: &mut Vec<Expr>) {
 /// Definite integral over `[a, b]`: exact via an antiderivative when possible, otherwise numeric for numeric limits.
 /// A pole inside the interval splits it, and an infinite one-sided limit of the antiderivative means the integral diverges.
 pub fn integrate_definite(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<Expr> {
+    integrate_definite_with(e, x, a, b, &Assumptions::new())
+}
+
+/// [`integrate_definite`] using what is declared about the other symbols.
+pub fn integrate_definite_with(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Assumptions) -> MathResult<Expr> {
     require_symbol(x)?;
     let none = |_: &str| None;
-    if let Some(f) = int(e, x, 0)? {
+    let antiderivative = match int(e, x, 0)? {
+        Some(f) => Some(f),
+        None => with_parameters(e, x, asm)?,
+    };
+    if let Some(f) = antiderivative {
+        let inside_symbolic = symbolic_poles(e, x, a, b, asm)?;
         // An endpoint where the antiderivative is not defined (oo, or a pole) is replaced by a one-sided limit.
         let end = |at: &Expr, side: crate::limits::Side| -> End {
             match subs(&f, &[(x.clone(), at.clone())]) {
                 Ok(direct) if !has_singularity(&direct) => return End::Value(direct),
                 _ => {}
             }
-            match crate::limits::limit_side(&f, x, at, side) {
+            match crate::limits::limit_side_with(&f, x, at, side, asm) {
                 Ok(v) if has_singularity(&v) => End::Infinite,
                 Ok(v) => End::Value(v),
                 Err(_) => End::Unknown,
             }
         };
         let mut points = vec![a.clone()];
-        if let (Ok(lo), Ok(hi)) = (eval_f64(a, &none), eval_f64(b, &none)) {
+        if let [pole] = inside_symbolic.as_slice() {
+            points.push(pole.clone());
+        } else if !inside_symbolic.is_empty() {
+            return Err(MathError::unsupported("several poles that depend on parameters lie inside the interval"));
+        } else if let (Ok(lo), Ok(hi)) = (eval_f64(a, &none), eval_f64(b, &none)) {
             let (low, high) = (lo.min(hi), lo.max(hi));
             let mut inside: Vec<(f64, Expr)> = poles_between(e, x, low, high).into_iter().filter(|(v, _)| *v > low && *v < high).collect();
             // tan in the antiderivative (from the half-angle substitution) jumps where its argument passes pi/2 + k*pi
@@ -1051,7 +1219,11 @@ pub fn integrate_definite(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<
         let mut known = true;
         for w in points.windows(2) {
             if let [p, q] = w {
-                match (end(q, crate::limits::Side::Left), end(p, crate::limits::Side::Right)) {
+                // an interval written backwards is approached from the other sides
+                let backwards = sign_between(a, b, asm) == Some(Sign::Neg) && !inside_symbolic.is_empty();
+                let (upper, lower) =
+                    if backwards { (crate::limits::Side::Right, crate::limits::Side::Left) } else { (crate::limits::Side::Left, crate::limits::Side::Right) };
+                match (end(q, upper), end(p, lower)) {
                     (End::Value(hi), End::Value(lo)) => parts.push(Expr::add(vec![hi, lo.neg()])),
                     (End::Infinite, _) | (_, End::Infinite) => {
                         return Err(MathError::domain("the integral diverges (the antiderivative is infinite at a pole or an infinite limit)"));
@@ -1066,7 +1238,7 @@ pub fn integrate_definite(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<
             return if total.contains(&Expr::imag()) { expand(&total) } else { Ok(total) };
         }
     }
-    if let Some(total) = split_at_abs(e, x, a, b)? {
+    if let Some(total) = split_at_abs(e, x, a, b, asm)? {
         return Ok(total);
     }
     match (eval_f64(a, &none), eval_f64(b, &none)) {
@@ -1078,7 +1250,10 @@ pub fn integrate_definite(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<
             }
             Ok(Expr::float(v))
         }
-        _ => Err(MathError::unsupported("no closed form found, and numeric integration needs numeric limits")),
+        _ => {
+            let hint = crate::assume::undeclared(&[e, a, b], x, asm).map_or_else(String::new, |h| format!("; {h}"));
+            Err(MathError::unsupported(format!("no closed form found, and numeric integration needs numeric limits{hint}")))
+        }
     }
 }
 
@@ -1102,7 +1277,7 @@ fn linear_abs_arguments(e: &Expr, x: &Expr, out: &mut Vec<Expr>) -> MathResult<(
 /// A definite integral whose integrand has `abs(u)`, `u` linear: split where `u` changes sign, drop the bars on each
 /// piece and integrate that (so `1/sqrt(abs(x))` on `(-1, 1)` becomes two convergent integrals). `None` when there is no
 /// such `abs` or the limits are not numbers.
-fn split_at_abs(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Expr>> {
+fn split_at_abs(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Assumptions) -> MathResult<Option<Expr>> {
     let none = |_: &str| None;
     let bound = |t: &Expr| -> Option<f64> {
         if *t == Expr::infinity() {
@@ -1151,7 +1326,7 @@ fn split_at_abs(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Exp
             let sign = eval_f64(u, &|n| (x.as_sym() == Some(n)).then_some(mid))?;
             rules.push((Expr::call("abs", vec![u.clone()]), if sign >= 0.0 { u.clone() } else { u.neg() }));
         }
-        total.push(integrate_definite(&subs(e, &rules)?, x, pe, qe)?);
+        total.push(integrate_definite_with(&subs(e, &rules)?, x, pe, qe, asm)?);
     }
     let sum = Expr::add(total);
     Ok(Some(if flip { sum.neg() } else { sum }))
