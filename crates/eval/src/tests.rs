@@ -1104,3 +1104,54 @@ fn infinite_products() {
     assert_eq!(ev("product(2**(-k), (k, 1, oo))"), "0");
     assert!(ev("product(1 + 1/k, (k, 1, oo))").contains("no closed form"));
 }
+
+#[test]
+fn definite_integrals_and_limits_use_assumptions() {
+    let decl = "a = symbols('a', positive=True)\nb = symbols('b', positive=True)\nc = symbols('c', negative=True)\n";
+    let ev = |s: &str| ev(&format!("{decl}{s}"));
+    assert_eq!(ev("integrate(exp(-a*x), (x, 0, oo))"), "1/a");
+    assert_eq!(ev("integrate(exp(c*x), (x, 0, oo))"), "-1/c");
+    assert_eq!(ev("integrate(x**2*exp(-a*x), (x, 0, oo))"), "2/a**3");
+    assert_eq!(ev("integrate(exp(-a*x)*sin(b*x), (x, 0, oo))"), "b/(a**2 + b**2)");
+    assert_eq!(ev("integrate(exp(-a*x**2), (x, -oo, oo))"), "sqrt(pi)/sqrt(a)");
+    assert_eq!(ev("integrate(exp(-(x - b)**2/(2*a**2)), (x, -oo, oo))"), "a*sqrt(pi)*sqrt(2)");
+    assert_eq!(ev("integrate(1/(x**2 + a**2), (x, 0, oo))"), "pi/(2*a)");
+    assert_eq!(ev("integrate(1/(x**2 + 2*x + 1 + a), (x, -oo, oo))"), "pi/sqrt(a)");
+    assert_eq!(ev("integrate(sin(a*x)/x, (x, 0, oo))"), "pi/2");
+    assert_eq!(ev("doit(Integral(exp(-a*x), (x, 0, oo)))"), "1/a");
+    assert_eq!(ev("limit(exp(-a*x), x, oo)"), "0");
+    assert_eq!(ev("limit(atan(a*x), x, oo)"), "pi/2");
+    assert_eq!(ev("limit(c*x, x, oo)"), "-oo");
+    assert_eq!(ev("limit(x**c, x, oo)"), "0");
+}
+
+#[test]
+fn poles_that_depend_on_parameters() {
+    let decl = "a = symbols('a', positive=True)\nc = symbols('c', negative=True)\n";
+    let ev = |s: &str| ev(&format!("{decl}{s}"));
+    // these used to give a finite number for a divergent integral
+    for src in
+        ["integrate(1/(x - a)**2, (x, 0, oo))", "integrate(1/(x - a)**2, (x, oo, 0))", "integrate(1/(x - a)**2, (x, 0, 2*a))", "integrate(1/x**2, (x, c, 1))"]
+    {
+        assert!(ev(src).contains("diverges"), "{src}: {}", ev(src));
+    }
+    assert_eq!(ev("integrate(1/(x - c)**2, (x, 0, oo))"), "-1/c");
+    assert_eq!(ev("integrate(1/(x - a)**2, (x, 0, a/2))"), "1/a");
+    assert_eq!(ev("integrate(1/sqrt(a - x), (x, 0, a))"), "2*sqrt(a)");
+    // where the pole lies is not settled by the signs
+    assert!(ev("integrate(1/(x - a)**2, (x, 0, 1))").contains("whether the pole at x = a"));
+    assert!(ev("integrate(1/(x - k)**2, (x, 0, 1))").contains("symbols('k', positive=True)"));
+    assert!(ev("integrate(exp(-k*x), (x, 0, oo))").contains("symbols('k', positive=True)"));
+    assert!(ev("limit(exp(-k*x), x, oo)").contains("symbols('k', positive=True)"));
+}
+
+#[test]
+fn quadratic_roots_and_binomials_with_symbols() {
+    assert_eq!(ev("solve(x**2 - 2*a*x + a**2 - b**2, x)"), "[a + b, a - b]");
+    assert_eq!(ev("solve(x**2 - 2*a*x - 3, x)"), "[a + sqrt(a**2 + 3), a - sqrt(a**2 + 3)]");
+    assert_eq!(ev("eigenvals(matrix([[a, b], [b, a]]))"), "[a + b, a - b]");
+    assert_eq!(ev("binomial(n, 2)"), "n*(n - 1)/2");
+    assert_eq!(ev("binomial(n, k)"), "Gamma(n + 1)/(Gamma(k + 1)*Gamma(-k + n + 1))");
+    assert_eq!(ev("binomial(5, 2)"), "10");
+    assert!(ev("summation(binomial(n, k), (k, 0, n))").contains("no closed form"));
+}
