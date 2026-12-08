@@ -13,7 +13,7 @@ integrate(sin(x)**2, (x, 0, pi))  # pi/2
 plot(f, (x, 0, 20))               # a plot, right under the cell
 ```
 
-**Status: v0.6.0, early but usable.** It works, but it is young: expect rough edges, and read [What does not work yet](#what-does-not-work-yet).
+**Status: v0.7.0, early but usable.** It works, but it is young: expect rough edges, and read [What does not work yet](#what-does-not-work-yet).
 It is built and tested mainly on macOS (Apple silicon); the Windows and Linux builds come from CI and have had little
 hands-on use.
 
@@ -91,6 +91,13 @@ plot([sin(x), cos(x)], (x, 0, 10))
 Use `**` for powers (`^` also works and is rewritten to `**`). Names you never define are symbols; declare
 them with `x, y = symbols('x y')`, or turn on *Strict* in Settings to require it. Add assumptions with
 `x = symbols('x', positive=True)` (also `integer`, `negative`, `nonzero`, ...) so that `sqrt(x**2)` simplifies to `x`.
+Definite integrals and limits use them too:
+
+```python
+a = symbols('a', positive=True)
+integrate(exp(-a*x**2), (x, -oo, oo))   # sqrt(pi)/sqrt(a)
+limit(exp(-a*x), x, oo)                 # 0
+```
 
 ## How notebooks work (inspired by marimo)
 
@@ -115,7 +122,7 @@ them with `x, y = symbols('x y')`, or turn on *Strict* in Settings to require it
 - **Mathematica files:** File > Import Mathematica file, or `mathcraft-cli import file.wl -o notebook.py`, translates a
   `.wl` or `.m` file into a notebook. It covers a basic subset (definitions, calculus, algebra, solving, tables, matrices,
   plots); anything it cannot translate faithfully stays as a comment with the reason. Arithmetic on lists, pattern-based
-  definitions and `.nb` notebooks are not supported yet.
+  definitions and notebook files (`.nb`) are not supported yet. The importer is new and has had little real-world use.
 - **For AI tools:** `mathcraft-cli mcp` runs an MCP server so an AI assistant can evaluate expressions and check notebooks.
 - **Editing:** optional Vim keys (Settings, with marks and macros), the system menu bar on a Mac, a Text view of the whole file, tabs, a folder sidebar, find and replace across cells (Cmd+F), light and dark themes.
 - **Sharing:** File > Export as HTML writes the notebook with its results, typeset maths and plots as one page, and Export as PDF as A4 pages; File > Open example opens the bundled notebooks.
@@ -138,7 +145,8 @@ the desktop.
   linear and small polynomial systems, and inequalities in one real unknown (trigonometric ones give one family with an integer `n`, as long as `x` only appears inside the trig functions). `nsolve` for the rest.
 - **Differential equations:** first order linear, separable, Bernoulli and homogeneous, and linear equations with constant
   coefficients, also systems of those (through the Laplace transform). No Euler equations or partial equations.
-- **Integrals:** an integral with no known form (such as `sin(x**2)/x`) stays as `integrate(...)`. There is no `+ C`.
+- **Integrals:** an integral with no known form (such as `sin(x**2)/x`) stays as `integrate(...)`. There is no `+ C`. With symbolic
+  parameters, declare their signs; some forms, such as `x**2*exp(-a*x**2)`, still need a number.
 - **Transforms:** `laplace` and `fourier` cover a table of common functions, with `Heaviside` and `DiracDelta` (so `dsolve` takes step and impulse forcing).
 - **Not there:** 3D and contour plots, assigning to one matrix element.
 - **Files:** outputs are not stored in the notebook file.
