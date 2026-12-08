@@ -156,12 +156,24 @@ fn translate(statements: &[Statement], reserved: &[&str], never: &HashSet<String
     (t, results)
 }
 
+/// Notebook files wrap the code in front-end data: old ones (`.ma`) open with `(*^`, newer ones (`.nb`) are one
+/// `Notebook[...]` expression, usually after a content-type comment.
+fn is_notebook(source: &str) -> bool {
+    let start = source.trim_start();
+    start.starts_with("(*^") || start.starts_with("(* Content-type: application/vnd.wolfram") || start.starts_with("Notebook[")
+}
+
 /// Translate a Wolfram Language file. `reserved` are the names MathCraft already gives a meaning to.
 pub fn import(source: &str, reserved: &[&str]) -> Result<Import, String> {
     if source.len() > MAX_SOURCE {
         return Err(format!("the file is larger than {} KB", MAX_SOURCE / 1024));
     }
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    if is_notebook(source) {
+        return Err(
+            "this is a Mathematica notebook file, which cannot be imported; save it from Mathematica as a package (.wl or .m) and import that".to_string()
+        );
+    }
     let (tokens, comments) = lexer::lex(source);
     let statements = split(&tokens);
     if statements.len() >= MAX_STATEMENTS {
