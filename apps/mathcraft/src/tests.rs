@@ -1599,3 +1599,59 @@ fn start_page_focus_and_palette_screenshots() {
         harness.render().unwrap().save(out.join(format!("dimmed-{name}.png"))).unwrap();
     }
 }
+
+#[test]
+fn keys_json_rebinds_a_command_and_the_old_key_stops_working() {
+    let mut harness = typing_harness();
+    if let Some(app) = harness.state_mut() {
+        app.keys = keymap::Keymap::parse(r#"{"focus": "Cmd+Alt+K"}"#);
+    }
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+    harness.run();
+    assert!(harness.state().as_ref().is_some_and(|a| !a.focus_mode), "the default key no longer does it");
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::K);
+    harness.run();
+    assert!(harness.state().as_ref().is_some_and(|a| a.focus_mode), "the new key does");
+    // the palette shows the new key
+    let ctx = harness.ctx.clone();
+    let shown = harness.state().as_ref().map(|a| a.commands(&ctx).into_iter().find(|i| i.title.starts_with("Focus mode")).map(|i| i.detail));
+    assert_eq!(shown, Some(Some(ctx.format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::ALT, Key::K)))));
+}
+
+#[test]
+fn cell_undo_leaves_the_editors_keys_alone() {
+    let mut harness = typing_harness();
+    // an editor has the keyboard here, so Cmd+Z is the editor's, not the notebook's
+    if let Some(app) = harness.state_mut() {
+        app.cur.checkpoint();
+    }
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    harness.run();
+    assert!(harness.state().as_ref().is_some_and(|a| a.cur.can_undo()), "the notebook's undo stack is untouched");
+}
+
+#[test]
+fn f6_moves_between_the_sidebar_and_the_notebook() {
+    let ctx = egui::Context::default();
+    let dir = std::env::temp_dir().join(format!("mathcraft-f6-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.py"), "# %%\n1+1\n").unwrap();
+    let mut app = App::with_context(ctx.clone(), Some(dir.clone()));
+    frame(&ctx, &mut app);
+    assert!(app.show_sidebar && app.folder.is_some());
+    // from the notebook (nothing focused) the next part is the sidebar
+    app.cycle_region(&ctx, 1);
+    assert!(app.sidebar_focus);
+    frame(&ctx, &mut app);
+    assert!(!app.sidebar_focus, "the sidebar took the request");
+    assert!(ctx.memory(|m| m.focused().is_some()), "a row has the keyboard");
+    // from the sidebar the next part is the notebook
+    app.cycle_region(&ctx, 1);
+    assert!(app.cur.focus.is_some() && !app.sidebar_focus);
+    // without a sidebar there is only the notebook
+    app.show_sidebar = false;
+    app.cur.focus = None;
+    app.cycle_region(&ctx, 1);
+    assert!(app.cur.focus.is_some() && !app.sidebar_focus);
+    let _ = std::fs::remove_dir_all(&dir);
+}
