@@ -1280,3 +1280,23 @@ fn denominators_with_square_roots_are_rationalised() {
 fn an_integral_of_a_positive_power_from_zero_has_no_leftover_zero_power() {
     assert_eq!(ev("n = symbols('n', positive=True)\nintegrate(x**n, (x, 0, 1))"), "1/(n + 1)");
 }
+
+#[test]
+fn indeterminate_forms_with_infinity_are_errors_not_numbers() {
+    for code in ["oo/oo", "oo - oo", "0*oo", "oo*0", "-oo + oo", "2*oo - oo"] {
+        assert!(ev(code).contains("indeterminate form"), "{code}: {}", ev(code));
+    }
+    // sums and products that do have a value are untouched
+    assert_eq!(ev("oo + oo"), "2*oo");
+    assert_eq!(ev("oo - (-oo)"), "2*oo");
+    assert_eq!(ev("limit(sqrt(x**2 + x) - x, x, oo)"), "1/2");
+}
+
+#[test]
+fn exponentials_beat_powers_at_infinity() {
+    assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
+    assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
+    assert_eq!(ev("limit(x**10/exp(x), x, oo)"), "0");
+    assert_eq!(ev("limit(exp(x)/exp(2*x), x, oo)"), "0");
+    assert_eq!(ev("limit(x**20*exp(x), x, oo)"), "oo");
+}
