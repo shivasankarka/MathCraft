@@ -39,6 +39,8 @@ pub fn simplify(e: &Expr) -> MathResult<Expr> {
         candidates.push(Expr::mul(vec![factor(&n)?, Expr::pow(&factor(&d)?, &Expr::int(-1))]));
         candidates.push(cancelled);
     }
+    candidates.push(prime_logs(&inner)?);
+    candidates.push(prime_logs(&expanded)?);
     let mut best = inner;
     for c in candidates {
         if c.size() < best.size() {
@@ -436,4 +438,78 @@ pub fn gamma_ratio(e: &Expr) -> MathResult<Expr> {
     rest.extend(top.into_iter().map(|a| Expr::call("Gamma", vec![a])));
     rest.extend(bottom.into_iter().map(|a| Expr::pow(&Expr::call("Gamma", vec![a]), &Expr::int(-1))));
     Ok(Expr::mul(rest))
+}
+
+/// In a sum (or a lone term), `log` of positive rational numbers written through the logarithms of primes, so that they combine:
+/// `log(1/2) + log(2)/2` is `-log(2)/2`, `log(3)/2 - log(4)/2` is `log(3)/2 - log(2)`. A sum with a single such
+/// logarithm is left alone unless its argument is below 1 (`log(6)` stays, `log(1/2)` becomes `-log(2)`).
+pub(crate) fn prime_logs(e: &Expr) -> MathResult<Expr> {
+    guard(e)?;
+    let e = e.map_children(prime_logs)?;
+    let single;
+    let terms: &[Expr] = match e.kind() {
+        Kind::Add(terms) => terms,
+        _ => {
+            single = [e.clone()];
+            &single
+        }
+    };
+    let logs = terms.iter().filter(|t| numeric_log(&t.split_coeff().1).is_some()).count();
+    let mut out = Vec::new();
+    let mut changed = false;
+    for t in terms {
+        let (c, body) = t.split_coeff();
+        if let Some((p, q)) = numeric_log(&body)
+            && (logs >= 2 || q > p)
+            && let Some(parts) = prime_parts(p, q)
+        {
+            changed = true;
+            for (prime, power) in parts {
+                out.push(Expr::mul(vec![Expr::num(c.clone()), Expr::int(power), Expr::call("log", vec![Expr::int(prime)])]));
+            }
+        } else {
+            out.push(t.clone());
+        }
+    }
+    Ok(if changed { expand(&Expr::add(out))? } else { e })
+}
+
+/// `(p, q)` when `e` is `log(p/q)` for positive integers.
+fn numeric_log(e: &Expr) -> Option<(i64, i64)> {
+    let Kind::Call(name, args) = e.kind() else { return None };
+    if &**name != "log" {
+        return None;
+    }
+    let (p, q) = args.first()?.as_num()?.parts()?;
+    let (p, q) = (i64::try_from(&p).ok()?, i64::try_from(&q).ok()?);
+    (p > 0 && q > 0).then_some((p, q))
+}
+
+/// The primes of `p/q` with their exponents (negative for the denominator), by trial division of small numbers.
+fn prime_parts(p: i64, q: i64) -> Option<Vec<(i64, i64)>> {
+    fn factor(mut n: i64, sign: i64, into: &mut Vec<(i64, i64)>) -> Option<()> {
+        if n > 1_000_000_000 {
+            return None;
+        }
+        let mut d = 2;
+        while d * d <= n {
+            let mut k = 0;
+            while n % d == 0 {
+                n /= d;
+                k += 1;
+            }
+            if k > 0 {
+                into.push((d, sign * k));
+            }
+            d += 1;
+        }
+        if n > 1 {
+            into.push((n, sign));
+        }
+        Some(())
+    }
+    let mut v = Vec::new();
+    factor(p, 1, &mut v)?;
+    factor(q, -1, &mut v)?;
+    Some(v)
 }
