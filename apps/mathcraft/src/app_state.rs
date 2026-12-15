@@ -216,6 +216,7 @@ impl App {
         self.ctx.set_theme(s.appearance);
         self.accent = s.accent.clone();
         self.reduce_motion = s.reduce_motion;
+        self.hide_tips = s.hide_tips;
         set_motion(&self.ctx, self.reduce_motion);
         self.ctx.set_zoom_factor(s.zoom);
         self.config = dir;
@@ -239,6 +240,7 @@ impl App {
             accent: self.accent.clone(),
             zoom: self.ctx.zoom_factor(),
             reduce_motion: self.reduce_motion,
+            hide_tips: self.hide_tips,
         }
     }
 
@@ -278,6 +280,7 @@ impl App {
         let cur = Doc::new(0, &ctx, nb, path);
         let tree = folder.as_deref().map(workspace::scan).unwrap_or_default();
         let show_sidebar = folder.is_some();
+        let tip = start::tip_of_the_day(start::TIP_COUNT);
         App {
             order: vec![cur.id],
             cur,
@@ -291,6 +294,8 @@ impl App {
             show_actions: true,
             focus_mode: false,
             reduce_motion: false,
+            tip,
+            hide_tips: false,
             focus_hint_until: 0.0,
             help_filter: String::new(),
             status,
