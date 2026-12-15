@@ -388,9 +388,16 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let current = self.accent.as_deref().unwrap_or("blue").to_owned();
+            let mut swatches: Vec<(&str, Color32)> = Vec::new();
             for (name, dark, light) in settings::ACCENTS {
                 let [r, g, b] = if theme.dark { dark } else { light };
-                let color = Color32::from_rgb(r, g, b);
+                swatches.push((name, Color32::from_rgb(r, g, b)));
+            }
+            if cfg!(target_os = "macos") {
+                let (dark, light) = settings::accent_colors(settings::SYSTEM_ACCENT).unwrap_or_default();
+                swatches.insert(0, (settings::SYSTEM_ACCENT, if theme.dark { dark } else { light }));
+            }
+            for (name, color) in swatches {
                 let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
                 ui.painter().circle_filled(rect.center(), 10.5, color);
                 let selected = current == name;
@@ -407,7 +414,20 @@ impl App {
                 } else if resp.hovered() {
                     ui.painter().circle_stroke(rect.center(), 13.0, Stroke::new(1.5, theme.border_strong));
                 }
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
+                // the system's colour is usually one of the presets too, so it carries a letter
+                if name == settings::SYSTEM_ACCENT && !selected {
+                    let ink = if crate::colour::contrast(Color32::WHITE, color) >= crate::colour::contrast(Color32::BLACK, color) {
+                        Color32::WHITE
+                    } else {
+                        Color32::BLACK
+                    };
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::new(11.0, crate::fonts::strong_family()), ink);
+                }
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(if name == settings::SYSTEM_ACCENT { "Follow the system accent" } else { name })
+                    .clicked()
+                {
                     self.accent = (name != "blue").then(|| name.to_owned());
                     self.accent_input.clear();
                     self.rebuild_themes();
