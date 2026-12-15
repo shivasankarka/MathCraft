@@ -57,6 +57,19 @@ impl App {
         ctx.request_repaint_after(every);
     }
 
+    /// What the start page shows: files opened before that still exist, and the current tip.
+    pub(crate) fn start_info(&self, ctx: &egui::Context) -> start::StartInfo {
+        let recent = self
+            .recent
+            .iter()
+            .filter(|p| p.is_file())
+            .map(|p| (file_name(p), p.parent().map(|d| d.display().to_string()).unwrap_or_default(), p.clone()))
+            .collect();
+        let tips = start::tips(ctx);
+        let tip = (!self.hide_tips).then(|| (tips.get(self.tip).cloned().unwrap_or_default(), self.tip + 1, tips.len()));
+        start::StartInfo { recent, tip }
+    }
+
     /// Enter or leave focus mode. On entering, a hint about the way out shows for a few seconds.
     pub(crate) fn toggle_focus(&mut self) {
         self.focus_mode = !self.focus_mode;
