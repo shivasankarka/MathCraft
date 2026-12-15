@@ -1542,3 +1542,60 @@ fn reduce_motion_zeroes_the_animation_time_and_is_remembered() {
     app.run_command(Cmd::ToggleMotion, &ctx);
     assert!(ctx.global_style().animation_time > 0.0 && !app.current_settings().reduce_motion);
 }
+
+#[test]
+fn the_start_page_shows_for_an_empty_notebook_and_its_tips_page_round() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    app.replace_notebook(Notebook::from_text("# %%\n"), None);
+    frame(&ctx, &mut app);
+    let info = app.start_info(&ctx);
+    let (text, at, of) = info.tip.clone().expect("tips are on by default");
+    assert!(!text.is_empty() && at >= 1 && at <= of && of == start::tips(&ctx).len());
+    // stepping back from the first tip wraps to the last, forward from the last to the first
+    app.tip = 0;
+    app.run_command(Cmd::TipStep(-1), &ctx);
+    assert_eq!(app.tip, of - 1);
+    app.run_command(Cmd::TipStep(1), &ctx);
+    assert_eq!(app.tip, 0);
+    app.run_command(Cmd::ToggleTips, &ctx);
+    assert!(app.start_info(&ctx).tip.is_none());
+    assert!(app.current_settings().hide_tips);
+    frame(&ctx, &mut app);
+    assert!(start::tip_of_the_day(of) < of);
+    assert_eq!(of, start::TIP_COUNT);
+}
+
+#[test]
+#[ignore = "renders with the GPU; needs MATHCRAFT_SHOTS=<dir>"]
+fn start_page_focus_and_palette_screenshots() {
+    let Some(out) = std::env::var_os("MATHCRAFT_SHOTS").map(PathBuf::from) else { return };
+    std::fs::create_dir_all(&out).unwrap();
+    for (name, pref) in [("dark", ThemePreference::Dark), ("light", ThemePreference::Light)] {
+        let mut harness = egui_kittest::Harness::builder().wgpu().with_size(vec2(1000.0, 760.0)).build_ui_state(
+            |ui, app: &mut Option<App>| {
+                app.get_or_insert_with(|| {
+                    let mut a = App::with_context(ui.ctx().clone(), None);
+                    a.replace_notebook(Notebook::from_text("# %%\n"), None);
+                    a.tip = 2;
+                    a
+                })
+                .show(ui)
+            },
+            None,
+        );
+        harness.ctx.set_theme(pref);
+        harness.run_steps(4);
+        harness.render().unwrap().save(out.join(format!("start-{name}.png"))).unwrap();
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+        harness.run_steps(4);
+        harness.render().unwrap().save(out.join(format!("focus-{name}.png"))).unwrap();
+        harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+        harness.run_steps(4);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        harness.run_steps(3);
+        harness.get_by_role(egui::accesskit::Role::TextInput).type_text("run");
+        harness.run_steps(4);
+        harness.render().unwrap().save(out.join(format!("dimmed-{name}.png"))).unwrap();
+    }
+}
