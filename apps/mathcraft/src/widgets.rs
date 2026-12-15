@@ -78,32 +78,6 @@ pub(crate) fn dot(ui: &mut egui::Ui, color: Color32) {
     ui.painter().circle_filled(r.center(), 3.5, color);
 }
 
-/// Shown under the single empty cell of a new notebook: what to type and the keys that matter.
-pub(crate) fn empty_state(ui: &mut egui::Ui, theme: &Theme) {
-    ui.add_space(28.0);
-    ui.horizontal(|ui| {
-        ui.add_space(GUTTER + EDITOR_PAD_X);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(RichText::new("A new notebook").font(egui::FontId::new(15.0, fonts::strong_family())).color(theme.text));
-            ui.label(RichText::new("Type an expression in the cell above, such as integrate(x*sin(x), x), and run it.").size(13.5).color(theme.text_dim));
-            ui.add_space(4.0);
-            egui::Grid::new("empty-keys").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                for (keys, what) in [
-                    ("⇧↵", "Run the cell and move to the next one"),
-                    ("⌘↵", "Run the cell and stay"),
-                    ("⇧⌘↵", "Run every cell"),
-                    ("F1", "Browse all functions"),
-                ] {
-                    keycap(ui, theme, keys);
-                    ui.label(RichText::new(what).size(13.0).color(theme.text_dim));
-                    ui.end_row();
-                }
-            });
-        });
-    });
-}
-
 /// A key or key combination drawn as a small cap.
 pub(crate) fn keycap(ui: &mut egui::Ui, theme: &Theme, keys: &str) {
     // measure on a throwaway painter first, then paint into the allocated space, left-aligned in the column
