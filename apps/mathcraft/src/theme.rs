@@ -156,7 +156,7 @@ impl Theme {
             text_dim: rgb(92, 97, 108),
             text_faint: rgb(140, 145, 155),
             accent: rgb(20, 104, 225),
-            ok: rgb(22, 140, 78),
+            ok: rgb(18, 130, 70),
             warn: rgb(168, 104, 0),
             danger: rgb(200, 38, 44),
             shadow: Color32::from_black_alpha(34),
@@ -309,5 +309,65 @@ impl Theme {
     /// Separators inside popups and menus: quieter than the chrome hairline.
     pub fn separator_soft(&self) -> Color32 {
         if self.dark { self.border_strong.gamma_multiply(0.8) } else { self.border }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::colour::contrast;
+
+    /// Every text role against the surfaces it is drawn on. Thresholds follow WCAG 2.2: 4.5:1 for text, 3:1 for
+    /// large text and interface graphics (the accent is used for icons, focus and selection as well as text).
+    fn failures(t: &Theme) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut need = |what: &str, fg: Color32, bg: Color32, min: f32| {
+            let c = contrast(fg, bg);
+            if c < min {
+                out.push(format!("{} {what}: {c:.2}:1, needs {min}", t.name));
+            }
+        };
+        for (name, bg) in [("bg", t.bg), ("chrome", t.chrome), ("code_bg", t.code_bg), ("surface", t.surface)] {
+            need(&format!("text on {name}"), t.text, bg, 4.5);
+            need(&format!("text_dim on {name}"), t.text_dim, bg, 4.5);
+            need(&format!("accent on {name}"), t.accent, bg, 3.0);
+        }
+        for (name, fg) in [("ok", t.ok), ("warn", t.warn), ("danger", t.danger)] {
+            need(name, fg, t.bg, 4.5);
+        }
+        for (name, fg) in [
+            ("syntax text", t.syntax.text),
+            ("keyword", t.syntax.keyword),
+            ("constant", t.syntax.constant),
+            ("function", t.syntax.function),
+            ("number", t.syntax.number),
+            ("string", t.syntax.string),
+            ("math variable", t.math.variable),
+            ("math operator", t.math.operator),
+        ] {
+            need(name, fg, t.code_bg, 4.5);
+            need(name, fg, t.bg, 4.5);
+        }
+        // comments and faint labels are secondary: held to the 3:1 floor for graphics
+        need("comment", t.syntax.comment, t.code_bg, 3.0);
+        need("text_faint on bg", t.text_faint, t.bg, 3.0);
+        out
+    }
+
+    #[test]
+    fn built_in_themes_keep_their_text_legible() {
+        let mut all = failures(&Theme::dark());
+        all.extend(failures(&Theme::light()));
+        assert!(all.is_empty(), "{}", all.join("\n"));
+    }
+
+    #[test]
+    fn every_accent_preset_is_usable_in_its_theme() {
+        for (name, d, l) in crate::settings::ACCENTS {
+            let (dark, light) = (Theme::dark(), Theme::light());
+            let (d, l) = (Color32::from_rgb(d[0], d[1], d[2]), Color32::from_rgb(l[0], l[1], l[2]));
+            assert!(contrast(d, dark.bg) >= 3.0, "{name} on dark: {:.2}", contrast(d, dark.bg));
+            assert!(contrast(l, light.bg) >= 3.0, "{name} on light: {:.2}", contrast(l, light.bg));
+        }
     }
 }
