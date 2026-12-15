@@ -4,6 +4,8 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 
 ## 0.8.0 (unreleased)
 
+- `integrate` does `log(x)*R(x)` over `(0, oo)` for `R = c/(x**2 + b)` and for rational `R` that is symmetric under `x -> 1/x`, such as `integrate(log(x)/(1 + x**2), (x, 0, oo))`.
+- When `solve` cannot do an increasing sum of exponentials such as `2**x + 3**x - 6`, the message says it has exactly one real solution and where.
 - `series` expands at `oo` and `-oo` in powers of `1/x`, as in `series(exp(1/x), x, oo, 4)`.
 - Fixed a wrong series when a reciprocal sat inside a product: `series(x**-2/(x**-1 + 1), x, 0, 3)` gave `-1/x - 1 - ...` instead of `1/x - 1 + ...`.
 - `dsolve` solves Euler-Cauchy equations with a forcing term, and `y'' + y = tan(x)` (the integrator now reads `sin(x)*tan(x)` as `sin(x)**2/cos(x)`).
