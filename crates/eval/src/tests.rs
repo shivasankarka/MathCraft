@@ -1379,6 +1379,25 @@ fn euler_cauchy_with_forcing_and_a_tangent_forcing_solve() {
 }
 
 #[test]
+fn series_with_reciprocals_inside() {
+    // at 0 this used to return -1/x - 1 - ...: substituting 0 into x**2*(1/x + 1) hid the division
+    for (code, want) in [
+        ("series(x**-2/(x**-1 + 1), x, 0, 3)", "x**3 - x**2 + x - 1 + 1/x"),
+        ("series(1/(1/x + 1), x, 0, 3)", "x**3 - x**2 + x"),
+        ("series((1 + 1/x)/(2 + 1/x), x, 0, 3)", "-4*x**3 + 2*x**2 - x + 1"),
+        ("series(exp(1/x), x, oo, 4)", "1 + 1/x + 1/(2*x**2) + 1/(6*x**3) + 1/(24*x**4)"),
+        ("series(x*sin(1/x), x, oo, 4)", "1 - 1/(6*x**2) + 1/(120*x**4)"),
+        ("series(1/(x - 1), x, oo, 4)", "1/x + 1/x**2 + 1/x**3 + 1/x**4"),
+        ("series(x**2/(x + 1), x, oo, 3)", "x - 1 + 1/x - 1/x**2 + 1/x**3"),
+    ] {
+        assert_eq!(ev(code), want, "{code}");
+    }
+    for code in ["series(exp(x), x, oo, 4)", "series(sin(x), x, oo, 4)", "series(log(x), x, oo, 3)"] {
+        assert!(ev(code).contains("no expansion in powers of 1/x"), "{code}: {}", ev(code));
+    }
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
