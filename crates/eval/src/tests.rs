@@ -1398,6 +1398,39 @@ fn series_with_reciprocals_inside() {
 }
 
 #[test]
+fn logarithm_times_a_rational_function_over_the_half_line() {
+    assert_eq!(ev("integrate(log(x)/(1 + x**2), (x, 0, oo))"), "0");
+    assert_eq!(ev("integrate(log(x)/(x**2 + x + 1), (x, 0, oo))"), "0");
+    assert_eq!(ev("integrate(x*log(x)/(1 + x**4), (x, 0, oo))"), "0");
+    assert_eq!(ev("integrate(log(x)/(4 + x**2), (x, 0, oo))"), "pi*log(4)/8");
+    // against quadrature in t = log(x)
+    for (f, density) in [("log(x)/(4 + x**2)", 4.0f64), ("log(x)/(7 + x**2)", 7.0)] {
+        let exact: f64 = ev(&format!("N(integrate({f}, (x, 0, oo)))")).parse().unwrap_or(f64::NAN);
+        let h = 0.002;
+        let sum: f64 = (-20000..20000)
+            .map(|i| {
+                let t = (f64::from(i) + 0.5) * h;
+                let x = t.exp();
+                t / (density + x * x) * x * h
+            })
+            .sum();
+        assert!((exact - sum).abs() < 1e-7, "{f}: {exact} vs {sum}");
+    }
+    // divergent, or outside the two recognised kinds
+    for f in ["log(x)/x**2", "log(x)/(1 + x)", "log(x)/(x**2 - 1)"] {
+        assert!(ev(&format!("integrate({f}, (x, 0, oo))")).contains("no closed form found"), "{f}");
+    }
+}
+
+#[test]
+fn an_increasing_sum_of_exponentials_says_where_its_real_root_is() {
+    let irrational = ev("solve(2**x + 3**x - 6, x)");
+    assert!(irrational.contains("exactly one real solution") && irrational.contains("near x = 1.1939114772"), "{irrational}");
+    assert!(ev("solve(2**x + 3**x - 5, x)").contains("only increases: x = 1"));
+    assert!(!ev("solve(2**x - 3**x - 6, x)").contains("exactly one"));
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
