@@ -30,9 +30,10 @@ pub enum Bind {
     Focus,
     NextRegion,
     PrevRegion,
+    Settings,
 }
 
-pub const ALL: [Bind; 21] = [
+pub const ALL: [Bind; 22] = [
     Bind::New,
     Bind::Open,
     Bind::Save,
@@ -54,6 +55,7 @@ pub const ALL: [Bind; 21] = [
     Bind::Focus,
     Bind::NextRegion,
     Bind::PrevRegion,
+    Bind::Settings,
 ];
 
 impl Bind {
@@ -81,6 +83,7 @@ impl Bind {
             Bind::Focus => "focus",
             Bind::NextRegion => "next-region",
             Bind::PrevRegion => "previous-region",
+            Bind::Settings => "settings",
         }
     }
 
@@ -108,6 +111,7 @@ impl Bind {
             Bind::Focus => "Focus mode",
             Bind::NextRegion => "Move to the next part of the window",
             Bind::PrevRegion => "Move to the previous part of the window",
+            Bind::Settings => "Open the settings",
         }
     }
 
@@ -135,6 +139,7 @@ impl Bind {
             Bind::Focus => (cmd | shift, Key::M),
             Bind::NextRegion => (Modifiers::NONE, Key::F6),
             Bind::PrevRegion => (shift, Key::F6),
+            Bind::Settings => (cmd, Key::Comma),
         };
         KeyboardShortcut::new(m, k)
     }
@@ -210,27 +215,53 @@ impl Keymap {
 
     /// The key as `keys.json` writes it (`Cmd+Shift+Enter`), which [`parse_shortcut`] reads back.
     pub fn written(&self, bind: Bind) -> String {
-        let s = self.get(bind);
-        let mut parts: Vec<&str> = Vec::new();
-        if s.modifiers.command || s.modifiers.mac_cmd {
-            parts.push("Cmd");
-        } else if s.modifiers.ctrl {
-            parts.push("Ctrl");
-        }
-        if s.modifiers.alt {
-            parts.push("Alt");
-        }
-        if s.modifiers.shift {
-            parts.push("Shift");
-        }
-        parts.push(s.logical_key.name());
-        parts.join("+")
+        describe(&self.get(bind))
     }
 
-    /// A `keys.json` that lists every command with its current key, to be edited.
-    pub fn template(&self) -> String {
-        let map: serde_json::Map<String, Value> = ALL.iter().map(|b| (b.id().to_owned(), Value::String(self.written(*b)))).collect();
+    /// Give `bind` a new key. `Err` names the command that already has it, and nothing changes.
+    pub fn set(&mut self, bind: Bind, shortcut: KeyboardShortcut) -> Result<(), Bind> {
+        if let Some((other, _)) = self.keys.iter().find(|(b, s)| *b != bind && *s == shortcut) {
+            return Err(*other);
+        }
+        if let Some(slot) = self.keys.iter_mut().find(|(b, _)| *b == bind) {
+            slot.1 = shortcut;
+        }
+        Ok(())
+    }
+
+    /// Whether `bind` still has its default key.
+    pub fn is_default(&self, bind: Bind) -> bool {
+        self.get(bind) == bind.default_shortcut()
+    }
+
+    /// Put `bind` back on its default key. `Err` names the command that holds that key now (the key stays as it is).
+    pub fn reset(&mut self, bind: Bind) -> Result<(), Bind> {
+        self.set(bind, bind.default_shortcut())
+    }
+
+    /// Every command back on its default key.
+    pub fn reset_all(&mut self) {
+        self.keys = ALL.iter().map(|b| (*b, b.default_shortcut())).collect();
+    }
+
+    /// Only the keys that differ from the defaults, as the text of a `keys.json`.
+    pub fn changes_json(&self) -> String {
+        let map: serde_json::Map<String, Value> =
+            ALL.iter().filter(|b| !self.is_default(**b)).map(|b| (b.id().to_owned(), Value::String(self.written(*b)))).collect();
         serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default() + "\n"
+    }
+
+    /// Write the changed keys to `keys.json` in `dir`; with none changed, remove the file.
+    pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        let path = dir.join("keys.json");
+        if ALL.iter().all(|b| self.is_default(*b)) {
+            return match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(path, self.changes_json())
     }
 
     /// The key as a system-menu accelerator (`cmd+shift+enter`), when it can be written that way.
@@ -272,6 +303,24 @@ impl Keymap {
         parts.push(&key);
         Some(parts.join("+"))
     }
+}
+
+/// A key as `keys.json` writes it (`Cmd+Shift+Enter`).
+pub fn describe(s: &KeyboardShortcut) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    if s.modifiers.command || s.modifiers.mac_cmd {
+        parts.push("Cmd");
+    } else if s.modifiers.ctrl {
+        parts.push("Ctrl");
+    }
+    if s.modifiers.alt {
+        parts.push("Alt");
+    }
+    if s.modifiers.shift {
+        parts.push("Shift");
+    }
+    parts.push(s.logical_key.name());
+    parts.join("+")
 }
 
 /// `Cmd+Shift+K`, `ctrl+.`, `F6`, `Alt+Up`: modifiers and a key joined by `+`, in any case. `Cmd` (also `Command` and
@@ -365,13 +414,43 @@ mod tests {
     }
 
     #[test]
-    fn the_template_reads_back_as_the_same_keys() {
+    fn every_key_reads_back_from_the_way_it_is_written() {
         let map = Keymap::default();
-        let again = Keymap::parse(&map.template());
+        let all: serde_json::Map<String, Value> = ALL.iter().map(|b| (b.id().to_owned(), Value::String(map.written(*b)))).collect();
+        let again = Keymap::parse(&Value::Object(all).to_string());
         assert!(again.notes.is_empty(), "{:?}", again.notes);
         for b in ALL {
             assert_eq!(again.get(b), map.get(b), "{b:?} written as {}", map.written(b));
         }
+    }
+
+    #[test]
+    fn keys_can_be_changed_reset_and_saved_as_changes_only() {
+        let mut map = Keymap::default();
+        let k = parse_shortcut("Cmd+Shift+K").unwrap();
+        assert_eq!(map.set(Bind::Save, k), Ok(()));
+        assert!(!map.is_default(Bind::Save) && map.get(Bind::Save) == k);
+        // taken keys are refused and nothing moves
+        assert_eq!(map.set(Bind::Open, k), Err(Bind::Save));
+        assert!(map.is_default(Bind::Open));
+        assert_eq!(map.set(Bind::Open, Bind::Find.default_shortcut()), Err(Bind::Find));
+        let json = map.changes_json();
+        assert_eq!(Keymap::parse(&json).get(Bind::Save), k);
+        assert!(json.contains("save") && !json.contains("open"), "{json}");
+        // Save's old key is free now, and a reset onto a key someone else took is refused
+        assert_eq!(map.set(Bind::Open, Bind::Save.default_shortcut()), Ok(()));
+        assert_eq!(map.reset(Bind::Save), Err(Bind::Open));
+        map.reset_all();
+        assert!(ALL.iter().all(|b| map.is_default(*b)));
+        let dir = std::env::temp_dir().join(format!("mathcraft-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(map.save(&dir).is_ok() && !dir.join("keys.json").exists(), "nothing changed: no file");
+        assert_eq!(map.set(Bind::Save, k), Ok(()));
+        assert!(map.save(&dir).is_ok());
+        assert_eq!(Keymap::load(Some(&dir)).get(Bind::Save), k);
+        map.reset_all();
+        assert!(map.save(&dir).is_ok() && !dir.join("keys.json").exists(), "back to the defaults: the file goes");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
