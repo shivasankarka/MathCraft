@@ -29,6 +29,7 @@ mod fonts;
 mod git;
 mod highlight;
 mod icons;
+mod keymap;
 mod markdown;
 mod math_view;
 mod native_menu;
@@ -61,6 +62,7 @@ use doc::{Doc, View, file_name};
 use eframe::egui::{self, Color32, Key, Margin, Modifiers, RichText, Stroke, TextStyle, ThemePreference, vec2};
 use egui::text_selection::CCursorRange;
 use icons::Icon;
+use keymap::Bind;
 use math_view::MathCache;
 use mathcraft_eval::{DOCS, Value};
 use mathcraft_notebook::{Cell, CellId, CellKind, CellState, Notebook, RunMode, RunRequest};
@@ -126,6 +128,8 @@ enum Cmd {
     ToggleSidebar,
     /// Hide the menus, tabs, sidebar and status bar, leaving the notebook.
     ToggleFocus,
+    /// Show the window listing the keyboard shortcuts.
+    KeyList,
     Functions,
     Symbols,
     Changes,
@@ -189,6 +193,7 @@ struct App {
     ctx: egui::Context,
     show_help: bool,
     show_symbols: bool,
+    show_keys: bool,
     /// The find-and-replace window, when open.
     find: Option<find::State>,
     /// The system menu bar (macOS), which then takes the place of the toolbar menus.
@@ -197,6 +202,10 @@ struct App {
     show_actions: bool,
     /// Focus mode: only the notebook is shown.
     focus_mode: bool,
+    /// The keyboard shortcuts, with the user's `keys.json` applied.
+    keys: keymap::Keymap,
+    /// Move the keyboard into the sidebar on the next frame (F6).
+    sidebar_focus: bool,
     reduce_motion: bool,
     /// Index of the tip shown on the start page, and whether tips are switched off.
     tip: usize,
