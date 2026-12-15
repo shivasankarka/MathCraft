@@ -21,6 +21,11 @@ pub(crate) fn configure_style(ctx: &egui::Context) {
     });
 }
 
+/// How long hover and panel changes take: a tenth of a second, or none at all when motion is reduced.
+pub(crate) fn set_motion(ctx: &egui::Context, reduce: bool) {
+    ctx.all_styles_mut(|s| s.animation_time = if reduce { 0.0 } else { 0.1 });
+}
+
 pub(crate) fn state_color(theme: &Theme, state: CellState) -> Color32 {
     match state {
         CellState::New => theme.text_faint,
