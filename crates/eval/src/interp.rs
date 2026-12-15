@@ -705,6 +705,11 @@ impl Interp<'_> {
         (body == Expr::infinity() && !c.is_zero()).then(|| if c.is_negative() { -1 } else { 1 })
     }
 
+    fn signed_infinity(sign: i8) -> Expr {
+        let oo = Expr::infinity();
+        if sign < 0 { oo.neg() } else { oo }
+    }
+
     /// `oo - oo`, `oo/oo` and `0*oo` have no value; the canonical form would turn them into 0, 1 and 0.
     fn indeterminate(a: &Expr, op: BinOp, b: &Expr) -> Option<&'static str> {
         let (ia, ib) = (Self::infinite(a), Self::infinite(b));
@@ -733,6 +738,13 @@ impl Interp<'_> {
                 return self.checked(Expr::num(n));
             }
         }
+        // A finite number added to or taken from an infinity changes nothing.
+        match (op, Self::infinite(&a), Self::infinite(&b)) {
+            (BinOp::Add | BinOp::Sub, Some(s), None) if b.as_num().is_some() => return self.checked(Self::signed_infinity(s)),
+            (BinOp::Add, None, Some(s)) if a.as_num().is_some() => return self.checked(Self::signed_infinity(s)),
+            (BinOp::Sub, None, Some(s)) if a.as_num().is_some() => return self.checked(Self::signed_infinity(-s)),
+            _ => {}
+        }
         let r = match op {
             BinOp::Add => Expr::add(vec![a, b]),
             BinOp::Sub => a.sub(&b),
@@ -740,6 +752,9 @@ impl Interp<'_> {
             BinOp::Div => {
                 if b.is_zero() {
                     return err("division by zero");
+                }
+                if Self::infinite(&b).is_some() && a.as_num().is_some() {
+                    return self.checked(Expr::int(0));
                 }
                 a.div(&b)
             }
@@ -774,6 +789,10 @@ impl Interp<'_> {
             }
             BinOp::MatMul => return err("`@` multiplies matrices (lists of lists)"),
         };
+        // A nonzero real multiple of infinity is that infinity: `oo/2` and `2*oo` are `oo`, `-3*oo` is `-oo`.
+        if let Some(sign) = Self::infinite(&r) {
+            return self.checked(Self::signed_infinity(sign));
+        }
         self.checked(r)
     }
 
