@@ -12,6 +12,7 @@ use crate::simplify::simplify;
 use crate::solve::solve;
 use crate::system::solve_system;
 use crate::util::{is_zero_expr, require_symbol, subs};
+use mathcraft_core::numeric::eval_f64;
 use mathcraft_core::{Expr, Kind, MathError, MathResult};
 
 /// The highest derivative order handled.
@@ -111,8 +112,10 @@ pub fn dsolve(eq: &Expr, f: &Expr) -> MathResult<Vec<Expr>> {
                     Err(_) => return Err(e),
                 },
             }
+        } else if let Some(v) = euler_cauchy(&a, &g, x)? {
+            v
         } else {
-            return unsupported("linear equations of order above one need constant coefficients");
+            return unsupported("linear equations of order above one need constant coefficients (or the form a*x**2*y'' + b*x*y' + c*y = 0)");
         }
     } else if order == 1 {
         first_order_nonlinear(&lifted, x)?
@@ -120,6 +123,45 @@ pub fn dsolve(eq: &Expr, f: &Expr) -> MathResult<Vec<Expr>> {
         return unsupported("it is not linear");
     };
     Ok(rhs_list.into_iter().map(|r| Expr::eq(f.clone(), r)).collect())
+}
+
+/// The Euler-Cauchy equation `a*x**2*y'' + b*x*y' + c*y = 0` with constants `a, b, c`: `y = x**r` where
+/// `r**2 + ((b - a)/a)*r + c/a = 0`. Two real roots give `C1*x**r1 + C2*x**r2`, a double root `x**r*(C1 + C2*log(x))`, and
+/// complex roots `al +- i*be` give `x**al*(C1*cos(be*log(x)) + C2*sin(be*log(x)))` (valid for x > 0; for x < 0 take log|x|).
+/// Boyce and DiPrima, Elementary Differential Equations, 9th ed., section 5.5.
+fn euler_cauchy(a: &[Expr], g: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>> {
+    let [c0, c1, c2] = a else { return Ok(None) };
+    if !g.is_zero() && !is_zero_expr(g)? {
+        return Ok(None);
+    }
+    let lead = simplify(&c2.div(&Expr::pow(x, &Expr::int(2))))?;
+    let mid = simplify(&c1.div(x))?;
+    if lead.contains(x) || mid.contains(x) || c0.contains(x) || is_zero_expr(&lead)? {
+        return Ok(None);
+    }
+    let p = simplify(&Expr::add(vec![mid, lead.neg()]).div(&lead))?;
+    let q = simplify(&c0.div(&lead))?;
+    let disc = simplify(&Expr::add(vec![Expr::pow(&p, &Expr::int(2)), Expr::mul(vec![Expr::int(-4), q])]))?;
+    let Ok(d) = eval_f64(&disc, &|_| None) else { return Ok(None) };
+    let Some(half) = Expr::rational(1, 2) else { return Ok(None) };
+    let centre = simplify(&Expr::mul(vec![p.neg(), half.clone()]))?;
+    let (c1s, c2s) = (constant(1), constant(2));
+    let log_x = Expr::call("log", vec![x.clone()]);
+    let sol = if d.abs() < 1e-12 {
+        Expr::mul(vec![Expr::pow(x, &centre), Expr::add(vec![c1s, Expr::mul(vec![c2s, log_x])])])
+    } else if d > 0.0 {
+        let w = simplify(&Expr::mul(vec![Expr::pow(&disc, &half), half]))?;
+        let (r1, r2) = (simplify(&Expr::add(vec![centre.clone(), w.clone()]))?, simplify(&Expr::add(vec![centre, w.neg()]))?);
+        Expr::add(vec![Expr::mul(vec![c1s, Expr::pow(x, &r1)]), Expr::mul(vec![c2s, Expr::pow(x, &r2)])])
+    } else {
+        let be = simplify(&Expr::mul(vec![Expr::pow(&disc.neg(), &half), half]))?;
+        let angle = Expr::mul(vec![be, log_x]);
+        Expr::mul(vec![
+            Expr::pow(x, &centre),
+            Expr::add(vec![Expr::mul(vec![c1s, Expr::call("cos", vec![angle.clone()])]), Expr::mul(vec![c2s, Expr::call("sin", vec![angle])])]),
+        ])
+    };
+    Ok(Some(vec![sol]))
 }
 
 /// `a1 y' + a0 y + g = 0` through the integrating factor `exp(int a0/a1)`.
