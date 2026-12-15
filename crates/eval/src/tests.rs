@@ -1226,3 +1226,13 @@ fn logarithms_of_numbers_combine_through_primes() {
     assert_eq!(ev("simplify(log(6))"), "log(6)");
     assert_eq!(ev("abs(N(integrate(1/(x**2 - 1), (x, 2, 3))) - N(log(3/2)/2)) < 1e-12"), "True");
 }
+
+#[test]
+fn solve_powers_of_a_common_whole_base() {
+    assert_eq!(ev("solve(2**(2*x) - 5*2**x + 4, x)"), "[0, 2]");
+    assert_eq!(ev("solve(9**x - 4*3**x + 3, x)"), "[0, 1]");
+    assert_eq!(ev("solve(3**(x+1) - 9**x/3 - 6, x)"), "[1, log(6)/log(3)]");
+    // the real root of 4**x - 2**(x+1) - 3 satisfies it
+    assert_eq!(ev("abs(N(4**(log(3)/log(2)) - 2**(log(3)/log(2) + 1) - 3)) < 1e-9"), "True");
+    assert!(ev("solve(4**x - 2**(x+1) - 3, x)").contains("log(3)/log(2)"));
+}
