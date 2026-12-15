@@ -173,6 +173,7 @@ impl App {
             Cmd::NewInFolder => self.new_in_folder(),
             Cmd::Tab(id) => self.select_tab(id),
             Cmd::File(p) => self.open_path(p),
+            Cmd::ForgetRecent(p) => self.recent.retain(|r| *r != p),
             Cmd::Example(i) => self.open_example(i),
             Cmd::ExportHtml => self.export_html(),
             Cmd::ExportPdf => self.export_pdf(),
