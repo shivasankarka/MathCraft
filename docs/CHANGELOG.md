@@ -12,6 +12,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - `summation` says why when an infinite sum diverges (a polynomial term, a ratio of size 1 or more, a leftover harmonic part such as `1/k`) instead of "no closed form found".
 - `summation` of `P(k)*binomial(n, k)*x**k` from 0 to `n` through the binomial theorem: `k*binomial(n,k)` is `n*2**(n - 1)`, `binomial(n,k)*x**k` is `(x + 1)**n`. Checked against adding the terms for several n.
 - `solve` handles equations that are polynomial in `exp(x)` (or `sin(x)`, and so on) after clearing a denominator, such as `exp(x) - 2*exp(-x) - 1`.
+- Logarithms of whole and fractional numbers combine through the primes in `simplify`, in refined results and in definite integrals: `integrate(tan(x), (x, 0, pi/4))` is `log(2)/2` (it was `-(log(1/2) + log(2)/2)`), and `log(1/2)` is `-log(2)`.
 
 ## 0.7.0 (2026-12-16)
 
