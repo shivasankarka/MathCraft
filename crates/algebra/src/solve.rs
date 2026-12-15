@@ -50,9 +50,9 @@ pub fn solve(f: &Expr, x: &Expr) -> MathResult<Vec<Expr>> {
             None => match trig_polynomial(&target, x)? {
                 Some(r) => r,
                 None => {
-                    return Err(MathError::unsupported(
-                        "solve could not find a closed form for this equation (try nsolve, or nroots for all roots of a polynomial)",
-                    ));
+                    return Err(MathError::unsupported(exponential_sum_hint(&target, x).unwrap_or_else(|| {
+                        "solve could not find a closed form for this equation (try nsolve, or nroots for all roots of a polynomial)".to_owned()
+                    })));
                 }
             },
         },
@@ -66,6 +66,50 @@ pub fn solve(f: &Expr, x: &Expr) -> MathResult<Vec<Expr>> {
 /// Remove one square root `sqrt(g)` (a power with denominator 2 of an expression containing `x`): replace it by `t`,
 /// then eliminate `t` between the equation and `t**2 - g` with a resultant. The new equation has extra roots (the
 /// other branch of the root); the caller checks every candidate against the original.
+/// What can still be said about `c1*b1**x + c2*b2**x + ... - k` with `b > 1` and every `c` and `k` positive: it increases
+/// strictly from `-k`, so it has exactly one real root, found here by bisection. `None` for any other equation.
+fn exponential_sum_hint(f: &Expr, x: &Expr) -> Option<String> {
+    let Kind::Add(ts) = f.kind() else { return None };
+    let number = |e: &Expr| e.as_num().map(Num::to_f64);
+    let (mut constant, mut terms) = (0.0, Vec::new());
+    for t in ts {
+        if let Some(v) = number(t) {
+            constant += v;
+            continue;
+        }
+        let (c, body) = t.split_coeff();
+        let Kind::Pow(base, exp) = body.kind() else { return None };
+        let b = number(base)?;
+        if exp != x || b <= 1.0 {
+            return None;
+        }
+        terms.push((c.to_f64(), b));
+    }
+    let sign = if constant < 0.0 { 1.0 } else { -1.0 };
+    if constant == 0.0 || terms.is_empty() || terms.iter().any(|(c, _)| c * sign <= 0.0) {
+        return None;
+    }
+    let g = |v: f64| sign * (constant + terms.iter().map(|(c, b)| c * b.powf(v)).sum::<f64>());
+    let (mut lo, mut hi) = (-1.0f64, 1.0f64);
+    while g(lo) > 0.0 && lo > -1e6 {
+        lo *= 2.0;
+    }
+    while g(hi) < 0.0 && hi < 1e6 {
+        hi *= 2.0;
+    }
+    if g(lo) > 0.0 || g(hi) < 0.0 {
+        return None;
+    }
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if g(mid) < 0.0 { lo = mid } else { hi = mid }
+    }
+    let root = 0.5 * (lo + hi);
+    let near = root.round();
+    let found = if g(near) == 0.0 { format!("{x} = {near}") } else { format!("near {x} = {root:.10} (nsolve finds it numerically)") };
+    Some(format!("solve cannot list the solutions of this equation. It has exactly one real solution, because one side only increases: {found}"))
+}
+
 fn rationalize(f: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
     fn find(e: &Expr, x: &Expr) -> Option<Expr> {
         if let Kind::Pow(g, k) = e.kind()
