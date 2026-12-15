@@ -488,6 +488,9 @@ fn substitute(f: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>> {
             return Ok(Some(all));
         }
     }
+    if let Some(roots) = common_base(f, x)? {
+        return Ok(Some(roots));
+    }
     let mut atoms = Vec::new();
     collect_atoms(f, x, &mut atoms);
     atoms.sort_by_key(Expr::size);
@@ -766,6 +769,72 @@ pub(crate) fn replace_exp(e: &Expr, x: &Expr, step: &Expr, u: &Expr) -> Option<E
     }
     let mapped: Option<Vec<Expr>> = kids.iter().map(|c| replace_exp(c, x, step, u)).collect();
     Some(e.rebuild(mapped?))
+}
+
+/// Powers of whole-number bases that are powers of one of them, with `x` in the exponent (`2**x + 4**x - 6`): with
+/// `u = s**x` for the smallest base `s`, `(s**m)**(c*x)` is `u**(m*c)` for a whole `m*c`, so the equation is a polynomial in `u`.
+fn common_base(f: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>> {
+    fn bases(e: &Expr, x: &Expr, out: &mut Vec<i64>) {
+        if let Kind::Pow(b, k) = e.kind()
+            && k.contains(x)
+            && !b.contains(x)
+            && let Some(n) = b.as_i64()
+            && n >= 2
+        {
+            out.push(n);
+        }
+        for c in e.children() {
+            bases(&c, x, out);
+        }
+    }
+    fn power_of(base: i64, s: i64) -> Option<i64> {
+        let (mut m, mut v) = (1, s);
+        while v < base {
+            v = v.checked_mul(s)?;
+            m += 1;
+        }
+        (v == base).then_some(m)
+    }
+    fn replace(e: &Expr, x: &Expr, s: i64, u: &Expr) -> Option<Expr> {
+        if !e.contains(x) {
+            return Some(e.clone());
+        }
+        if let Kind::Pow(b, k) = e.kind()
+            && let Some(n) = b.as_i64()
+            && k.contains(x)
+        {
+            let m = power_of(n, s)?;
+            let (slope, icept) = crate::poly::linear_in(k, x).ok()??;
+            let times = slope.as_num()?.to_f64() * m as f64;
+            if (times - times.round()).abs() > 1e-9 || times.abs() > 64.0 || times == 0.0 {
+                return None;
+            }
+            // (s**m)**(c*x + d) = u**(m*c) * (s**m)**d
+            return Some(Expr::mul(vec![Expr::pow(u, &Expr::int(times.round() as i64)), Expr::pow(b, &icept)]));
+        }
+        let kids: Option<Vec<Expr>> = e.children().iter().map(|c| replace(c, x, s, u)).collect();
+        Some(e.rebuild(kids?))
+    }
+    let mut found = Vec::new();
+    bases(f, x, &mut found);
+    let Some(&s) = found.iter().min() else { return Ok(None) };
+    let u = Expr::sym("_u");
+    let Some(replaced) = replace(f, x, s, &u) else { return Ok(None) };
+    if replaced.contains(x) {
+        return Ok(None);
+    }
+    let replaced = if to_poly(&replaced, &u)?.is_none() { together(&replaced)?.0 } else { replaced };
+    if !to_poly(&replaced, &u)?.is_some_and(|c| c.len() > 2) {
+        return Ok(None);
+    }
+    let target = Expr::pow(&Expr::int(s), x);
+    let mut all = Vec::new();
+    for r in solve_polynomial(&replaced, &u)? {
+        if let Some(sol) = isolate(&target, &r, x, 1)? {
+            all.extend(sol);
+        }
+    }
+    Ok(Some(all))
 }
 
 #[cfg(test)]
