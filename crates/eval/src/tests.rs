@@ -1356,6 +1356,29 @@ fn powers_of_tan_sec_and_csc_integrate_and_differentiate_back() {
 }
 
 #[test]
+fn euler_cauchy_with_forcing_and_a_tangent_forcing_solve() {
+    // each printed solution is substituted back into its equation at two points
+    for equation in [
+        "x**2*diff(F, x, 2) - 2*F - x**3",
+        "x**2*diff(F, x, 2) - 2*x*diff(F, x) + 2*F - x**2",
+        "x**2*diff(F, x, 2) - x*diff(F, x) + F - x",
+        "x**2*diff(F, x, 2) + x*diff(F, x) + F - 1",
+        "x**2*diff(F, x, 2) + x*diff(F, x) + F - x",
+        "diff(F, x, 2) + F - tan(x)",
+    ] {
+        let unknown = equation.replace("diff(F, x, 2)", "diff(y(x), x, 2)").replace("diff(F, x)", "diff(y(x), x)").replace('F', "y(x)");
+        let solved = ev(&format!("y = symbols('y')\ndsolve({unknown}, y(x))"));
+        let Some(rhs) = solved.strip_prefix("y(x) == ") else { panic!("{equation}: {solved}") };
+        for at in ["0.6", "1.3"] {
+            let residual = equation.replace('F', "S");
+            let gap = ev(&format!("C1, C2 = symbols('C1 C2')\nS = {rhs}\nN(({residual}).subs(C1, 0.3).subs(C2, -0.7).subs(x, {at}))"));
+            let v: f64 = gap.parse().unwrap_or(f64::NAN);
+            assert!(v.abs() < 1e-8, "{equation} at {at}: {gap}\n{rhs}");
+        }
+    }
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
