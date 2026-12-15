@@ -132,6 +132,7 @@ enum Cmd {
     Theme(ThemePreference),
     ToggleVim,
     TogglePretty,
+    ToggleMotion,
     Accent(Option<&'static str>),
     /// An accent typed as `#rrggbb`.
     CustomAccent(String),
@@ -191,6 +192,7 @@ struct App {
     show_actions: bool,
     /// Focus mode: only the notebook is shown.
     focus_mode: bool,
+    reduce_motion: bool,
     /// Until when (egui time) the hint about leaving focus mode is shown.
     focus_hint_until: f64,
     help_filter: String,
