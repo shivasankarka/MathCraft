@@ -1530,3 +1530,15 @@ fn focus_mode_hides_the_chrome_and_comes_back() {
     assert!(!app.focus_mode && app.focus_hint_until == 0.0);
     assert!(app.toolbar_height > 0.0 && toolbar_before >= 0.0);
 }
+
+#[test]
+fn reduce_motion_zeroes_the_animation_time_and_is_remembered() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    assert!(ctx.global_style().animation_time > 0.0);
+    app.run_command(Cmd::ToggleMotion, &ctx);
+    assert_eq!(ctx.global_style().animation_time, 0.0);
+    assert!(app.current_settings().reduce_motion);
+    app.run_command(Cmd::ToggleMotion, &ctx);
+    assert!(ctx.global_style().animation_time > 0.0 && !app.current_settings().reduce_motion);
+}
