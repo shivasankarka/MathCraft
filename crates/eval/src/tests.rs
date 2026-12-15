@@ -1224,5 +1224,5 @@ fn logarithms_of_numbers_combine_through_primes() {
     assert_eq!(ev("integrate(1/(x**2 - 1), (x, 2, 3))"), "-log(2)/2 + log(3)/2");
     // a lone log(6) is left as it is, and the values are unchanged
     assert_eq!(ev("simplify(log(6))"), "log(6)");
-    assert_eq!(ev("abs(N(integrate(1/(x**2 - 1), (x, 2, 3))) - 0.1438410362258905) < 1e-12"), "True");
+    assert_eq!(ev("abs(N(integrate(1/(x**2 - 1), (x, 2, 3))) - N(log(3/2)/2)) < 1e-12"), "True");
 }

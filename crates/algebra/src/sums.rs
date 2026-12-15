@@ -301,7 +301,9 @@ fn binomial_theorem(f: &Expr, k: &Expr, n: &Expr) -> MathResult<Option<Expr>> {
     let mut ratio = Expr::one();
     for t in &factors {
         if let Some(i) = parts.iter().position(|p| p == t) {
-            found[i] = true;
+            if let Some(slot) = found.get_mut(i) {
+                *slot = true;
+            }
         } else if let Kind::Pow(b0, e) = t.kind()
             && e == k
             && !b0.contains(k)
