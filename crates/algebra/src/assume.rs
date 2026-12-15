@@ -262,6 +262,10 @@ fn refine_node(e: &Expr, asm: &Assumptions) -> Option<Expr> {
             _ => None,
         },
         Kind::Pow(b, k) => {
+            // 0**k is 0 when k is known to be positive (the end of an integral of x**n from 0, with n declared positive)
+            if b.is_zero() && sign_of(k, asm) == Some(Sign::Pos) {
+                return Some(Expr::zero());
+            }
             // (-1)**(2*n) with integer n
             if b.as_i64() == Some(-1) {
                 let (c, rest) = k.split_coeff();
