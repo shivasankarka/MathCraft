@@ -15,6 +15,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - Logarithms of whole and fractional numbers combine through the primes in `simplify`, in refined results and in definite integrals: `integrate(tan(x), (x, 0, pi/4))` is `log(2)/2` (it was `-(log(1/2) + log(2)/2)`), and `log(1/2)` is `-log(2)`.
 - `solve` handles powers of whole-number bases that are powers of one another: `2**x + 4**x - 6`, `4**x - 2**(x + 1) - 3`, `9**x - 4*3**x + 3` (a polynomial in `2**x` or `3**x`). Complex roots such as `(log(3) + I*pi)/log(2)` are listed, as for `exp`.
 - `dsolve` solves the Euler-Cauchy equation `a*x**2*y'' + b*x*y' + c*y = 0` (real, double and complex indicial roots), with initial values as usual. Each solution is put back into its equation in a test. It is valid for x > 0.
+- `simplify` denests `sqrt(a + b*sqrt(c))` when `a**2 - b**2*c` is a rational square: `sqrt(3 + 2*sqrt(2))` is `1 + sqrt(2)`, `sqrt(5 - 2*sqrt(6))` is `sqrt(3) - sqrt(2)`. Other nested roots stay as they are.
 
 ## 0.7.0 (2026-12-16)
 
