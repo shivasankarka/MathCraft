@@ -1287,9 +1287,28 @@ fn indeterminate_forms_with_infinity_are_errors_not_numbers() {
         assert!(ev(code).contains("indeterminate form"), "{code}: {}", ev(code));
     }
     // sums and products that do have a value are untouched
-    assert_eq!(ev("oo + oo"), "2*oo");
-    assert_eq!(ev("oo - (-oo)"), "2*oo");
+    assert_eq!(ev("oo + oo"), "oo");
+    assert_eq!(ev("oo - (-oo)"), "oo");
     assert_eq!(ev("limit(sqrt(x**2 + x) - x, x, oo)"), "1/2");
+}
+
+#[test]
+fn arithmetic_with_infinity_gives_infinity_or_zero() {
+    for (code, want) in [
+        ("oo/2", "oo"),
+        ("-oo/3", "-oo"),
+        ("2*oo", "oo"),
+        ("oo*(-2)", "-oo"),
+        ("1/oo", "0"),
+        ("5/(-oo)", "0"),
+        ("oo + 5", "oo"),
+        ("5 - oo", "-oo"),
+        ("oo - 5", "oo"),
+    ] {
+        assert_eq!(ev(code), want, "{code}");
+    }
+    // a symbol is not known to be finite-sided, so it stays as written
+    assert_eq!(ev("oo + x"), "oo + x");
 }
 
 #[test]
