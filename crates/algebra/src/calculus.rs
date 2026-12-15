@@ -1236,7 +1236,7 @@ pub fn integrate_definite_with(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Ass
         if known {
             // log(x - 2) stands in for log|x - 2|, so the pieces can differ by cancelling multiples of i*pi.
             let total = Expr::add(parts);
-            return if total.contains(&Expr::imag()) { expand(&total) } else { Ok(total) };
+            return if total.contains(&Expr::imag()) { expand(&total) } else { crate::simplify::simplify(&total) };
         }
     }
     if let Some(total) = split_at_abs(e, x, a, b, asm)? {
