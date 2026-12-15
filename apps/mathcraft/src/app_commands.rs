@@ -6,7 +6,7 @@ impl App {
     /// Everything the command palette offers right now.
     pub(crate) fn commands(&self, ctx: &egui::Context) -> Vec<Item<Cmd>> {
         let key = |m: Modifiers, k: Key| Self::shortcut(ctx, m, k);
-        let item = |group: &'static str, title: &str, detail: String, cmd: Cmd| Item { title: title.to_owned(), detail, group, payload: cmd };
+        let item = |group: &'static str, title: &str, detail: String, cmd: Cmd| Item { title: title.to_owned(), detail, group, payload: cmd, unavailable: None };
         let on = |b: bool| if b { "on" } else { "off" };
         let mut v = Vec::new();
         // a colour typed into the palette can be taken as the accent
@@ -89,7 +89,24 @@ impl App {
         for (name, sig, _) in DOCS {
             v.push(item("Function", sig, "⇧↵ insert".to_owned(), Cmd::Help((*name).to_owned())));
         }
+        for it in &mut v {
+            it.unavailable = self.unavailable(&it.payload);
+        }
         v
+    }
+
+    /// Why a command would do nothing right now, in a few words; `None` when it can be used.
+    pub(crate) fn unavailable(&self, cmd: &Cmd) -> Option<String> {
+        let why = match cmd {
+            Cmd::Interrupt if !self.cur.busy() => "nothing is running",
+            Cmd::UndoCell if !self.cur.can_undo() => "nothing to undo",
+            Cmd::RedoCell if !self.cur.can_redo() => "nothing to redo",
+            Cmd::RunStale if !self.cur.nb.cells().iter().any(|c| c.state == CellState::Stale) => "no stale cells",
+            Cmd::Changes if self.cur.path.is_none() => "save the notebook first",
+            Cmd::Save if self.cur.path.is_some() && !self.cur.dirty => "no unsaved changes",
+            _ => return None,
+        };
+        Some(why.to_owned())
     }
 
     pub(crate) fn run_command(&mut self, cmd: Cmd, ctx: &egui::Context) {
