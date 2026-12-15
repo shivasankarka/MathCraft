@@ -16,6 +16,8 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - `solve` handles powers of whole-number bases that are powers of one another: `2**x + 4**x - 6`, `4**x - 2**(x + 1) - 3`, `9**x - 4*3**x + 3` (a polynomial in `2**x` or `3**x`). Complex roots such as `(log(3) + I*pi)/log(2)` are listed, as for `exp`.
 - `dsolve` solves the Euler-Cauchy equation `a*x**2*y'' + b*x*y' + c*y = 0` (real, double and complex indicial roots), with initial values as usual. Each solution is put back into its equation in a test. It is valid for x > 0.
 - `simplify` denests `sqrt(a + b*sqrt(c))` when `a**2 - b**2*c` is a rational square: `sqrt(3 + 2*sqrt(2))` is `1 + sqrt(2)`, `sqrt(5 - 2*sqrt(6))` is `sqrt(3) - sqrt(2)`. Other nested roots stay as they are.
+- `simplify` rationalises a denominator of the form `a + b` with square roots: `1/(sqrt(2) - 1)` is `sqrt(2) + 1`.
+- `integrate(x**n, (x, 0, 1))` with `n` declared positive is `1/(n + 1)`; the leftover `0**(n + 1)` is now 0 when the exponent is known to be positive.
 
 ## 0.7.0 (2026-12-16)
 
