@@ -86,85 +86,77 @@ impl App {
     }
 
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (save, open, new, run_all, interrupt, help, close, next, prev, side, text_view, palette) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::COMMAND, Key::S),
-                i.consume_key(Modifiers::COMMAND, Key::O),
-                i.consume_key(Modifiers::COMMAND, Key::N),
-                i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter),
-                i.consume_key(Modifiers::COMMAND, Key::Period),
-                i.consume_key(Modifiers::NONE, Key::F1),
-                i.consume_key(Modifiers::COMMAND, Key::W),
-                i.consume_key(Modifiers::CTRL, Key::Tab),
-                i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
-                i.consume_key(Modifiers::COMMAND, Key::B),
-                i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::T),
-                i.consume_key(Modifiers::COMMAND, Key::P) || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::P),
-            )
-        });
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
-            self.open_find();
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::M)) {
-            self.toggle_focus();
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2)) {
-            self.show_symbols = !self.show_symbols;
-        }
         // Cell-level undo only when no text editor has the keyboard (the editor's own undo handles typing).
-        if !ctx.egui_wants_keyboard_input() {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)) {
-                self.redo_cells();
-            } else if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
-                self.undo_cells();
+        let editing = ctx.egui_wants_keyboard_input();
+        let pressed = self.keys.pressed_all(ctx, |b| !(editing && matches!(b, Bind::UndoCell | Bind::RedoCell)));
+        // Cmd+Shift+P is kept as a second way to the palette, as in other editors
+        let alias = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::P));
+        if alias && !pressed.contains(&Bind::Palette) {
+            self.toggle_palette();
+        }
+        for bind in pressed {
+            match bind {
+                Bind::New => self.new_file(),
+                Bind::Open => self.open_file(),
+                Bind::Save => self.save(false),
+                Bind::CloseTab => self.close_tab(self.cur.id),
+                Bind::NextTab => self.step_tab(1),
+                Bind::PrevTab => self.step_tab(-1),
+                Bind::RunAll => self.run(RunRequest::All),
+                Bind::Interrupt => self.cur.kernel.interrupt(),
+                Bind::UndoCell => self.undo_cells(),
+                Bind::RedoCell => self.redo_cells(),
+                Bind::PrevCell => self.focus_neighbor(ctx, -1),
+                Bind::NextCell => self.focus_neighbor(ctx, 1),
+                Bind::Find => self.open_find(),
+                Bind::Palette => self.toggle_palette(),
+                Bind::Functions => self.show_help = !self.show_help,
+                Bind::Symbols => self.show_symbols = !self.show_symbols,
+                Bind::Sidebar => self.toggle_sidebar(),
+                Bind::TextView => {
+                    let to = if self.cur.view == View::Text { View::Notebook } else { View::Text };
+                    self.cur.set_view(to);
+                }
+                Bind::Focus => self.toggle_focus(),
+                Bind::NextRegion => self.cycle_region(ctx, 1),
+                Bind::PrevRegion => self.cycle_region(ctx, -1),
             }
         }
-        let (prev_cell, next_cell) = ctx.input_mut(|i| {
-            (i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::ArrowUp), i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::ArrowDown))
+    }
+
+    /// Take the keyboard away from whatever has it.
+    fn release_focus(&self, ctx: &egui::Context) {
+        ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
         });
-        if prev_cell || next_cell {
-            self.focus_neighbor(ctx, if next_cell { 1 } else { -1 });
+    }
+
+    fn toggle_palette(&mut self) {
+        if self.palette.open {
+            self.palette.open = false;
+        } else {
+            self.palette.show();
         }
-        if save {
-            self.save(false);
-        }
-        if open {
-            self.open_file();
-        }
-        if new {
-            self.new_file();
-        }
-        if run_all {
-            self.run(RunRequest::All);
-        }
-        if interrupt {
-            self.cur.kernel.interrupt();
-        }
-        if help {
-            self.show_help = !self.show_help;
-        }
-        if palette {
-            if self.palette.open {
-                self.palette.open = false;
-            } else {
-                self.palette.show();
-            }
-        }
-        if side {
-            self.toggle_sidebar();
-        }
-        if text_view {
-            let to = if self.cur.view == View::Text { View::Notebook } else { View::Text };
-            self.cur.set_view(to);
-        }
-        if close {
-            self.close_tab(self.cur.id);
-        }
+    }
+
+    /// Move the keyboard to the next (1) or previous (-1) part of the window: the sidebar, when it is showing, and the
+    /// notebook. With only one part showing, it goes there.
+    pub(crate) fn cycle_region(&mut self, ctx: &egui::Context, step: isize) {
+        let sidebar_shown = self.show_sidebar && self.folder.is_some() && !self.focus_mode;
+        let in_notebook = self.cur.nb.cells().iter().any(|c| ctx.memory(|m| m.has_focus(editor_id(c.id)))) || ctx.memory(|m| m.focused().is_none());
+        let regions: &[bool] = if sidebar_shown { &[true, false] } else { &[false] };
+        // `true` is the sidebar; the current part is the notebook when a cell (or nothing) has the keyboard
+        let here = regions.iter().position(|r| *r != in_notebook).unwrap_or(0);
+        let next = regions.get((here as isize + step).rem_euclid(regions.len() as isize) as usize).copied().unwrap_or(false);
         if next {
-            self.step_tab(1);
-        }
-        if prev {
-            self.step_tab(-1);
+            self.sidebar_focus = true;
+            self.release_focus(ctx);
+        } else {
+            self.release_focus(ctx);
+            let target = self.last_cell.or_else(|| self.cur.nb.cells().iter().find(|c| c.kind == CellKind::Code).map(|c| c.id));
+            self.cur.focus = target;
         }
     }
 
@@ -172,8 +164,7 @@ impl App {
         ctx.format_shortcut(&egui::KeyboardShortcut::new(mods, key))
     }
 
-    pub(crate) fn menu_item(ui: &mut egui::Ui, theme: &Theme, ctx: &egui::Context, label: &str, keys: Option<(Modifiers, Key)>) -> bool {
-        let shortcut = keys.map(|(m, k)| Self::shortcut(ctx, m, k));
+    pub(crate) fn menu_item(ui: &mut egui::Ui, theme: &Theme, label: &str, shortcut: Option<String>) -> bool {
         let clicked = menu_row(ui, theme, label, shortcut.as_deref()).clicked();
         if clicked {
             ui.close();
