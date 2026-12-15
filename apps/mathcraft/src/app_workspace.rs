@@ -84,15 +84,19 @@ impl App {
             return;
         }
         let keys = Self::shortcut(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
-        egui::Area::new(egui::Id::unique("focus-hint")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -18.0)).order(egui::Order::Foreground).interactable(false).show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(theme.surface)
-                .stroke(Stroke::new(1.0, theme.border_strong))
-                .corner_radius(theme::RADIUS_LARGE)
-                .shadow(theme.popup_shadow_small())
-                .inner_margin(Margin::symmetric(12, 7))
-                .show(ui, |ui| ui.label(RichText::new(format!("Focus mode. {keys} brings the menus back.")).size(theme::TEXT_SMALL).color(theme.text_dim)));
-        });
+        egui::Area::new(egui::Id::unique("focus-hint"))
+            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -18.0))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(theme.surface)
+                    .stroke(Stroke::new(1.0, theme.border_strong))
+                    .corner_radius(theme::RADIUS_LARGE)
+                    .shadow(theme.popup_shadow_small())
+                    .inner_margin(Margin::symmetric(12, 7))
+                    .show(ui, |ui| ui.label(RichText::new(format!("Focus mode. {keys} brings the menus back.")).size(theme::TEXT_SMALL).color(theme.text_dim)));
+            });
         ctx.request_repaint_after(Duration::from_secs_f64(left.min(0.5)));
     }
 
