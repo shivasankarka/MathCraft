@@ -1206,3 +1206,11 @@ fn binomial_sums_use_the_binomial_theorem() {
         assert_eq!(ev(&check), "[0, 0, 0, 0, 0, 0, 0]", "{term}");
     }
 }
+
+#[test]
+fn solve_clears_denominators_after_a_substitution() {
+    assert_eq!(ev("solve(exp(x) - 2*exp(-x) - 1, x)"), "[I*pi, log(2)]");
+    assert_eq!(ev("solve(exp(x) + exp(-x) - 3, x)"), "[log(-sqrt(5)/2 + 3/2), log(sqrt(5)/2 + 3/2)]");
+    // every root satisfies the equation
+    assert_eq!(ev("[N(exp(r) + exp(-r) - 3) < 1e-9 for r in solve(exp(x) + exp(-x) - 3, x)]"), "[True, True]");
+}
