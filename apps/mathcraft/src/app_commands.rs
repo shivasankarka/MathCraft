@@ -5,8 +5,9 @@ use super::*;
 impl App {
     /// Everything the command palette offers right now.
     pub(crate) fn commands(&self, ctx: &egui::Context) -> Vec<Item<Cmd>> {
-        let key = |m: Modifiers, k: Key| Self::shortcut(ctx, m, k);
-        let item = |group: &'static str, title: &str, detail: String, cmd: Cmd| Item { title: title.to_owned(), detail, group, payload: cmd, unavailable: None };
+        let key = |b: Bind| self.keys.text(ctx, b);
+        let item =
+            |group: &'static str, title: &str, detail: String, cmd: Cmd| Item { title: title.to_owned(), detail, group, payload: cmd, unavailable: None };
         let on = |b: bool| if b { "on" } else { "off" };
         let mut v = Vec::new();
         // a colour typed into the palette can be taken as the accent
@@ -15,29 +16,30 @@ impl App {
             v.push(item("Accent colour", &format!("Use {typed} as the accent"), String::new(), Cmd::CustomAccent(typed.to_lowercase())));
         }
         v.extend([
-            item("File", "New notebook", key(Modifiers::COMMAND, Key::N), Cmd::New),
-            item("File", "Open file…", key(Modifiers::COMMAND, Key::O), Cmd::Open),
+            item("File", "New notebook", key(Bind::New), Cmd::New),
+            item("File", "Open file…", key(Bind::Open), Cmd::Open),
             item("File", "Open folder…", String::new(), Cmd::OpenFolder),
             item("File", "Import Mathematica file…", String::new(), Cmd::ImportMathematica),
-            item("File", "Save", key(Modifiers::COMMAND, Key::S), Cmd::Save),
+            item("File", "Save", key(Bind::Save), Cmd::Save),
             item("File", "Save as…", String::new(), Cmd::SaveAs),
             item("File", "Export as HTML…", String::new(), Cmd::ExportHtml),
             item("File", "Export as PDF…", String::new(), Cmd::ExportPdf),
-            item("File", "Close tab", key(Modifiers::COMMAND, Key::W), Cmd::CloseTab),
-            item("Run", "Run all cells", key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter), Cmd::RunAll),
-            item("Edit", "Undo cell change (add, delete, move)", key(Modifiers::COMMAND, Key::Z), Cmd::UndoCell),
-            item("Edit", "Redo cell change", key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z), Cmd::RedoCell),
+            item("File", "Close tab", key(Bind::CloseTab), Cmd::CloseTab),
+            item("Run", "Run all cells", key(Bind::RunAll), Cmd::RunAll),
+            item("Edit", "Undo cell change (add, delete, move)", key(Bind::UndoCell), Cmd::UndoCell),
+            item("Edit", "Redo cell change", key(Bind::RedoCell), Cmd::RedoCell),
             item("Run", "Run stale cells", String::new(), Cmd::RunStale),
-            item("Run", "Interrupt the computation", key(Modifiers::COMMAND, Key::Period), Cmd::Interrupt),
+            item("Run", "Interrupt the computation", key(Bind::Interrupt), Cmd::Interrupt),
             item("Run", "Dependents run automatically", String::new(), Cmd::Mode(RunMode::Auto)),
             item("Run", "Dependents only turn stale (lazy)", String::new(), Cmd::Mode(RunMode::Lazy)),
             item("View", "Notebook view", String::new(), Cmd::View(View::Notebook)),
-            item("View", "Text view", key(Modifiers::COMMAND | Modifiers::SHIFT, Key::T), Cmd::View(View::Text)),
-            item("View", "Show or hide the sidebar", key(Modifiers::COMMAND, Key::B), Cmd::ToggleSidebar),
-            item("View", &format!("Focus mode: only the notebook ({})", on(self.focus_mode)), key(Modifiers::COMMAND | Modifiers::SHIFT, Key::M), Cmd::ToggleFocus),
-            item("Edit", "Find and replace in all cells", key(Modifiers::COMMAND, Key::F), Cmd::Find),
-            item("View", "Browse all functions", "F1".to_owned(), Cmd::Functions),
-            item("View", "Insert symbols and formulas", "F2".to_owned(), Cmd::Symbols),
+            item("View", "Text view", key(Bind::TextView), Cmd::View(View::Text)),
+            item("View", "Show or hide the sidebar", key(Bind::Sidebar), Cmd::ToggleSidebar),
+            item("View", &format!("Focus mode: only the notebook ({})", on(self.focus_mode)), key(Bind::Focus), Cmd::ToggleFocus),
+            item("Edit", "Find and replace in all cells", key(Bind::Find), Cmd::Find),
+            item("View", "Keyboard shortcuts", String::new(), Cmd::KeyList),
+            item("View", "Browse all functions", key(Bind::Functions), Cmd::Functions),
+            item("View", "Insert symbols and formulas", key(Bind::Symbols), Cmd::Symbols),
             item("View", "Changes since the last git commit", String::new(), Cmd::Changes),
             item("View", "Show or hide the action row (Simplify, Solve, …)", String::new(), Cmd::ToggleActions),
             item("Theme", "Match the system", String::new(), Cmd::Theme(ThemePreference::System)),
@@ -129,6 +131,7 @@ impl App {
             Cmd::View(v) => self.cur.set_view(v),
             Cmd::ToggleSidebar => self.toggle_sidebar(),
             Cmd::ToggleFocus => self.toggle_focus(),
+            Cmd::KeyList => self.show_keys = true,
             Cmd::Functions => self.show_help = true,
             Cmd::Symbols => self.show_symbols = true,
             Cmd::Changes => self.open_changes(),
