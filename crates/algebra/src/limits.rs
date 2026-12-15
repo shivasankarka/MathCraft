@@ -545,7 +545,45 @@ fn factor_out_x(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
 }
 
 /// `num / den` at infinity: compare the limits of both, using L'Hôpital's rule for `oo/oo` and `0/0`.
+/// `P(x) * exp(a*x)` as `(coefficients of P, a)` for a polynomial `P` and a number `a` (zero when there is no `exp`).
+fn exp_poly(e: &Expr, x: &Expr) -> MathResult<Option<(Vec<Expr>, f64)>> {
+    let factors: Vec<Expr> = match e.kind() {
+        Kind::Mul(fs) => fs.clone(),
+        _ => vec![e.clone()],
+    };
+    let (mut rate, mut rest) = (0.0, Vec::new());
+    for f in &factors {
+        if let Kind::Pow(b, k) = f.kind()
+            && b.as_sym() == Some(mathcraft_core::expr::SYM_E)
+            && let Some((c, body)) = Some(k.split_coeff())
+            && &body == x
+        {
+            rate += c.to_f64();
+        } else {
+            rest.push(f.clone());
+        }
+    }
+    Ok(to_poly(&Expr::mul(rest), x)?.map(|c| (c, rate)))
+}
+
+/// A quotient of `P*exp(a*x)` terms as `x -> +oo`, decided by the rates and then the degrees: `exp(x)/x**10` is `oo`
+/// without ten rounds of L'Hopital. `None` when either side is not of that form or the rates are equal.
+fn exp_dominance(num: &Expr, den: &Expr, x: &Expr, asm: &Assumptions) -> MathResult<Option<Lim>> {
+    let (Some((p, a)), Some((q, b))) = (exp_poly(num, x)?, exp_poly(den, x)?) else { return Ok(None) };
+    if (a - b).abs() < 1e-12 {
+        return Ok(None);
+    }
+    let sign = |c: &[Expr]| c.last().and_then(|v| signed(v, asm));
+    let (Some(sp), Some(sq)) = (sign(&p), sign(&q)) else { return Ok(None) };
+    Ok(Some(if a > b { Lim::Inf(sp * sq) } else { Lim::Fin(Expr::zero()) }))
+}
+
 fn ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32, asm: &Assumptions) -> MathResult<Lim> {
+    if s > 0
+        && let Some(l) = exp_dominance(num, den, x, asm)?
+    {
+        return Ok(l);
+    }
     let (mut n, mut d) = (num.clone(), den.clone());
     for _ in 0..MAX_ROUNDS {
         match (at_infinity(&n, x, s, depth, asm)?, at_infinity(&d, x, s, depth, asm)?) {
