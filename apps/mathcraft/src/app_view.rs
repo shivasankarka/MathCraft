@@ -257,7 +257,7 @@ impl App {
         }
         self.help_window(ctx, &theme);
         self.symbols_window(ctx, &theme);
-        self.keys_window(ctx, &theme);
+        self.settings_window(ctx, &theme);
         self.changes_window(ctx, &theme);
         self.find_window(ctx, &theme);
         if self.palette.open {
