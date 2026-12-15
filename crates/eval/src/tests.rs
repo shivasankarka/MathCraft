@@ -1264,3 +1264,19 @@ fn nested_square_roots_are_denested_when_a_rational_d_exists() {
     }
     assert_eq!(ev("simplify(sqrt(1 + sqrt(2)))"), "sqrt(1 + sqrt(2))".replace("1 + sqrt(2)", "sqrt(2) + 1"));
 }
+
+#[test]
+fn denominators_with_square_roots_are_rationalised() {
+    assert_eq!(ev("simplify(1/(sqrt(2) - 1))"), "sqrt(2) + 1");
+    assert_eq!(ev("simplify(1/(sqrt(2) + sqrt(3)))"), "-sqrt(2) + sqrt(3)");
+    assert_eq!(ev("simplify(3/(2 - sqrt(5)))"), "-3*(sqrt(5) + 2)");
+    assert_eq!(ev("simplify(1/(x + 1))"), "1/(x + 1)");
+    for d in ["sqrt(2) - 1", "sqrt(2) + sqrt(3)", "1 + sqrt(3)", "2 - sqrt(5)"] {
+        assert_eq!(ev(&format!("abs(N(simplify(1/({d}))) - N(1/({d}))) < 1e-12")), "True", "{d}");
+    }
+}
+
+#[test]
+fn an_integral_of_a_positive_power_from_zero_has_no_leftover_zero_power() {
+    assert_eq!(ev("n = symbols('n', positive=True)\nintegrate(x**n, (x, 0, 1))"), "1/(n + 1)");
+}
