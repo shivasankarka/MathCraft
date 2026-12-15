@@ -18,6 +18,8 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - `simplify` denests `sqrt(a + b*sqrt(c))` when `a**2 - b**2*c` is a rational square: `sqrt(3 + 2*sqrt(2))` is `1 + sqrt(2)`, `sqrt(5 - 2*sqrt(6))` is `sqrt(3) - sqrt(2)`. Other nested roots stay as they are.
 - `simplify` rationalises a denominator of the form `a + b` with square roots: `1/(sqrt(2) - 1)` is `sqrt(2) + 1`.
 - `integrate(x**n, (x, 0, 1))` with `n` declared positive is `1/(n + 1)`; the leftover `0**(n + 1)` is now 0 when the exponent is known to be positive.
+- Fixed: `oo/oo` was 1, `oo - oo` was 0 and `0*oo` was 0, because `oo` was combined like an ordinary symbol. These now report an indeterminate form and point to `limit()`. Sums such as `oo + oo` are unchanged.
+- `limit` at infinity decides `P(x)*exp(a*x)` quotients by their rates, so `limit(exp(x)/x**10, x, oo)` is `oo` (it needed ten rounds of L'Hopital and gave up).
 
 ## 0.7.0 (2026-12-16)
 
