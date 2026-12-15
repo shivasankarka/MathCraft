@@ -13,6 +13,7 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use super::*;
+use crate::keymap::Keymap;
 
 /// A menu in the bar.
 pub(crate) struct Menu {
@@ -26,13 +27,13 @@ pub(crate) enum Row {
     Item {
         id: &'static str,
         title: &'static str,
-        keys: Option<&'static str>,
+        keys: Option<String>,
     },
     /// Like `Item`, with a check mark that follows [`App::menu_checked`].
     Check {
         id: &'static str,
         title: &'static str,
-        keys: Option<&'static str>,
+        keys: Option<String>,
     },
     Separator,
     Submenu {
@@ -62,11 +63,11 @@ pub(crate) enum System {
 }
 
 fn item(id: &'static str, title: &'static str, keys: Option<&'static str>) -> Row {
-    Row::Item { id, title, keys }
+    Row::Item { id, title, keys: keys.map(str::to_owned) }
 }
 
 fn check(id: &'static str, title: &'static str, keys: Option<&'static str>) -> Row {
-    Row::Check { id, title, keys }
+    Row::Check { id, title, keys: keys.map(str::to_owned) }
 }
 
 fn submenu(title: &'static str, rows: Vec<Row>) -> Row {
@@ -76,7 +77,46 @@ fn submenu(title: &'static str, rows: Vec<Row>) -> Row {
 /// The ids of the accent colours' entries, in the order of `settings::ACCENTS`.
 const ACCENT_IDS: [&str; 6] = ["accent:blue", "accent:purple", "accent:pink", "accent:orange", "accent:green", "accent:graphite"];
 
-/// The whole menu bar.
+/// The commands whose keys can be changed in `keys.json`, by menu id.
+const REBINDABLE: [(&str, Bind); 13] = [
+    ("new", Bind::New),
+    ("open", Bind::Open),
+    ("close-tab", Bind::CloseTab),
+    ("save", Bind::Save),
+    ("find", Bind::Find),
+    ("run-all", Bind::RunAll),
+    ("interrupt", Bind::Interrupt),
+    ("view:text", Bind::TextView),
+    ("sidebar", Bind::Sidebar),
+    ("focus", Bind::Focus),
+    ("functions", Bind::Functions),
+    ("symbols", Bind::Symbols),
+    ("commands", Bind::Palette),
+];
+
+/// The whole menu bar with the accelerators of the user's key bindings.
+pub(crate) fn spec_with(keys: &Keymap) -> Vec<Menu> {
+    fn apply(rows: &mut [Row], keys: &Keymap) {
+        for row in rows {
+            match row {
+                Row::Item { id, keys: k, .. } | Row::Check { id, keys: k, .. } => {
+                    if let Some((_, bind)) = REBINDABLE.iter().find(|(i, _)| i == id) {
+                        *k = keys.accelerator(*bind);
+                    }
+                }
+                Row::Submenu { rows, .. } => apply(rows, keys),
+                _ => {}
+            }
+        }
+    }
+    let mut menus = spec();
+    for menu in &mut menus {
+        apply(&mut menu.rows, keys);
+    }
+    menus
+}
+
+/// The whole menu bar with the default keys.
 pub(crate) fn spec() -> Vec<Menu> {
     let accents = settings::ACCENTS.iter().zip(ACCENT_IDS).map(|((name, ..), id)| Row::Check { id, title: name, keys: None }).collect();
     vec![
@@ -334,7 +374,7 @@ mod mac {
     impl NativeMenu {
         /// Replace the application's menu bar. Must run on the main thread once the event loop has started (the app is
         /// created there). `None` when the system refuses an entry; the toolbar menus stay in that case.
-        pub(crate) fn install(ctx: &egui::Context) -> Option<Self> {
+        pub(crate) fn install(ctx: &egui::Context, keys: &Keymap) -> Option<Self> {
             let (tx, events) = channel();
             let repaint = ctx.clone();
             MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
@@ -342,7 +382,7 @@ mod mac {
                     repaint.request_repaint();
                 }
             }));
-            let menus = spec();
+            let menus = spec_with(keys);
             let bar = SysMenu::new();
             let mut parts = Parts::default();
             for menu in &menus {
@@ -442,12 +482,12 @@ mod mac {
         for row in rows {
             match row {
                 Row::Item { id, title, keys } => {
-                    let item = MenuItem::with_id(*id, title, true, accelerator(*keys));
+                    let item = MenuItem::with_id(*id, title, true, accelerator(keys.as_deref()));
                     sub.append(&item)?;
                     parts.plain.insert(id, item);
                 }
                 Row::Check { id, title, keys } => {
-                    let item = CheckMenuItem::with_id(*id, title, true, false, accelerator(*keys));
+                    let item = CheckMenuItem::with_id(*id, title, true, false, accelerator(keys.as_deref()));
                     sub.append(&item)?;
                     parts.checks.insert(id, item);
                 }
@@ -482,7 +522,7 @@ mod other {
     pub(crate) struct NativeMenu;
 
     impl NativeMenu {
-        pub(crate) fn install(_: &egui::Context) -> Option<Self> {
+        pub(crate) fn install(_: &egui::Context, _: &Keymap) -> Option<Self> {
             None
         }
 
@@ -533,10 +573,10 @@ mod tests {
 
     #[test]
     fn accelerators_are_unique_and_leave_editing_keys_alone() {
-        fn keys(rows: &[Row], out: &mut Vec<&'static str>) {
+        fn keys(rows: &[Row], out: &mut Vec<String>) {
             for row in rows {
                 match row {
-                    Row::Item { keys: Some(k), .. } | Row::Check { keys: Some(k), .. } => out.push(k),
+                    Row::Item { keys: Some(k), .. } | Row::Check { keys: Some(k), .. } => out.push(k.clone()),
                     Row::Submenu { rows, .. } => keys(rows, out),
                     _ => {}
                 }
@@ -552,7 +592,7 @@ mod tests {
         assert_eq!(sorted.len(), all.len(), "two entries share a key");
         // the editors handle these themselves
         for taken in ["cmd+c", "cmd+x", "cmd+v", "cmd+a", "cmd+z", "cmd+shift+z"] {
-            assert!(!all.contains(&taken), "{taken} belongs to the editors");
+            assert!(!all.iter().any(|k| k == taken), "{taken} belongs to the editors");
         }
     }
 
