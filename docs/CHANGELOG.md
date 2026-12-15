@@ -2,7 +2,7 @@
 
 User-facing changes per version. Planning notes and status live in `refs/` (not tracked).
 
-## 0.7.0 (2026-12-09)
+## 0.7.0 (2026-12-16)
 
 - Definite integrals and limits use declared assumptions. With `a = symbols('a', positive=True)`, `integrate(exp(-a*x), (x, 0, oo))` is `1/a`, Gaussians and `1/(x**2 + a)` integrate over infinite ranges, and `limit(exp(-a*x), x, oo)` is `0`. Without the declaration the error says which symbol to declare. Gaussians multiplied by a power of `x` still need a numeric coefficient.
 - Fixed: an integrand with a pole at a symbolic position could give a finite number for a divergent integral (`integrate(1/(x - a)**2, (x, 0, oo))` gave `-1/a`). It now reports divergence when the signs show the pole is inside the interval, and refuses when they do not settle where it is. A symbolic limit of integration with an undeclared sign is still assumed not to cross a pole at a fixed position.
