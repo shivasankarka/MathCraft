@@ -149,6 +149,8 @@ impl App {
         }
 
         let mut actions: Vec<Action> = Vec::new();
+        let mut start_cmd: Option<Cmd> = None;
+        let start_info = self.start_info(ctx);
         let restored_scroll = if self.cur.view == View::Notebook { self.take_restored_view(ctx) } else { None };
         let focus = self.cur.focus.take();
         if self.cur.view == View::Text {
@@ -230,7 +232,7 @@ impl App {
                             if let [only] = self.cur.nb.cells()
                                 && only.source.trim().is_empty()
                             {
-                                empty_state(ui, &theme);
+                                start_cmd = start::start_page(ui, &theme, &start_info);
                             }
                             ui.add_space(140.0);
                         });
@@ -240,6 +242,9 @@ impl App {
             });
         }
         self.apply(actions);
+        if let Some(cmd) = start_cmd {
+            self.run_command(cmd, ctx);
+        }
         self.help_window(ctx, &theme);
         self.symbols_window(ctx, &theme);
         self.changes_window(ctx, &theme);
