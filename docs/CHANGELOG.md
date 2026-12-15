@@ -4,6 +4,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 
 ## 0.8.0 (unreleased)
 
+- `integrate` handles powers of `tan`, `1/cos**n` and `1/sin**n`, and products such as `sin(x)**2/cos(x)`, with short results (reduction formulas) instead of long half-angle forms or no answer.
 - Limits at ±oo of quotients with a square root, such as `sqrt(x**2 + 1)/x` (which tends to 1 at +oo and -1 at -oo), are decided from the square's limit and the sign of the leading terms.
 - `oo/2`, `2*oo` and `oo + 5` are now `oo`, `1/oo` is `0`, and `5 - oo` is `-oo`, instead of staying as written.
 - Fixed: a pole at a fixed place with a symbolic end of integration could be assumed to lie outside the interval. `integrate(1/x**2, (x, t, 1))` gave `1/t - 1` for any `t`, which is right only for `t > 0`. It now says that where the pole lies is not known and names the declaration (`t = symbols('t', positive=True)` gives `1/t - 1`; a negative `t` reports divergence).
