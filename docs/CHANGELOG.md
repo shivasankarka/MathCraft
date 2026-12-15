@@ -9,6 +9,8 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - A settings page (⌘, or Settings in the menu bar and the toolbar): Appearance (theme, accent colour with a field for any hex colour, interface size, reduce motion, tip of the day), Editor (Vim keys, superscript powers), Notebook (run mode and strict names, which belong to the notebook), and Keyboard. It has a search field that looks through names and descriptions and groups the matches by section. Changes apply at once.
 - Shortcuts can be changed in the app: press Change, then the keys. A key already used by another command is refused and the message names it. Each changed key has a reset and there is Reset all. They are saved to `keys.json` (changed keys only, the file goes when nothing differs) and the Mac menu bar shows the new keys without a restart.
 - "Open the settings" and "Keyboard shortcuts" are in the command palette; the second opens the Keyboard section.
+- `summation` says why when an infinite sum diverges (a polynomial term, a ratio of size 1 or more, a leftover harmonic part such as `1/k`) instead of "no closed form found".
+- `summation` of `P(k)*binomial(n, k)*x**k` from 0 to `n` through the binomial theorem: `k*binomial(n,k)` is `n*2**(n - 1)`, `binomial(n,k)*x**k` is `(x + 1)**n`. Checked against adding the terms for several n.
 
 ## 0.7.0 (2026-12-16)
 
