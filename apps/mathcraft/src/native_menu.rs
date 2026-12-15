@@ -78,7 +78,7 @@ fn submenu(title: &'static str, rows: Vec<Row>) -> Row {
 const ACCENT_IDS: [&str; 6] = ["accent:blue", "accent:purple", "accent:pink", "accent:orange", "accent:green", "accent:graphite"];
 
 /// The commands whose keys can be changed in `keys.json`, by menu id.
-const REBINDABLE: [(&str, Bind); 13] = [
+const REBINDABLE: [(&str, Bind); 14] = [
     ("new", Bind::New),
     ("open", Bind::Open),
     ("close-tab", Bind::CloseTab),
@@ -92,6 +92,7 @@ const REBINDABLE: [(&str, Bind); 13] = [
     ("functions", Bind::Functions),
     ("symbols", Bind::Symbols),
     ("commands", Bind::Palette),
+    ("settings", Bind::Settings),
 ];
 
 /// The whole menu bar with the accelerators of the user's key bindings.
@@ -124,6 +125,8 @@ pub(crate) fn spec() -> Vec<Menu> {
             title: "MathCraft",
             rows: vec![
                 Row::System(System::About),
+                Row::Separator,
+                item("settings", "Settings…", Some("cmd+,")),
                 Row::Separator,
                 Row::System(System::Services),
                 Row::Separator,
@@ -265,6 +268,7 @@ pub(crate) fn command(id: &str, recent: &[PathBuf]) -> Option<Cmd> {
         "sidebar" => Cmd::ToggleSidebar,
         "actions" => Cmd::ToggleActions,
         "focus" => Cmd::ToggleFocus,
+        "settings" => Cmd::Settings,
         "functions" => Cmd::ToggleFunctions,
         "symbols" => Cmd::ToggleSymbols,
         "changes" => Cmd::Changes,
@@ -331,6 +335,14 @@ impl App {
         let Some(menu) = self.native_menu.take() else { return };
         let chosen = menu.chosen();
         for id in &chosen {
+            // choosing a key on the settings page: the system takes the keys of the menu bar before the window sees
+            // them, so the entry that fired tells which key was pressed
+            if let Some(cap) = &mut self.key_capture {
+                if let Some((_, bind)) = REBINDABLE.iter().find(|(i, _)| i == id) {
+                    cap.text = self.keys.written(*bind);
+                }
+                continue;
+            }
             if let Some(cmd) = command(id, &self.recent) {
                 self.run_command(cmd, ctx);
             }
@@ -365,8 +377,7 @@ mod mac {
         events: Receiver<String>,
         ids: Vec<&'static str>,
         checks: HashMap<&'static str, CheckMenuItem>,
-        undo: MenuItem,
-        redo: MenuItem,
+        plain: HashMap<&'static str, MenuItem>,
         recent: Submenu,
         shown: Option<State>,
     }
@@ -396,17 +407,11 @@ mod mac {
                 }
             }
             bar.init_for_nsapp();
-            let Parts { checks, mut plain, recent } = parts;
-            Some(Self {
-                _bar: bar,
-                events,
-                ids: check_ids(&menus),
-                checks,
-                undo: plain.remove("undo-cell")?,
-                redo: plain.remove("redo-cell")?,
-                recent: recent?,
-                shown: None,
-            })
+            let Parts { checks, plain, recent } = parts;
+            if !plain.contains_key("undo-cell") || !plain.contains_key("redo-cell") {
+                return None;
+            }
+            Some(Self { _bar: bar, events, ids: check_ids(&menus), checks, plain, recent: recent?, shown: None })
         }
 
         pub(crate) fn checks(&self) -> &[&'static str] {
@@ -418,6 +423,18 @@ mod mac {
             self.events.try_iter().collect()
         }
 
+        /// Show the keys of `keys` on the entries that can be rebound.
+        pub(crate) fn set_keys(&self, keys: &Keymap) {
+            for (id, bind) in REBINDABLE {
+                let accel = accelerator(keys.accelerator(bind).as_deref());
+                if let Some(item) = self.plain.get(id) {
+                    let _ = item.set_accelerator(accel);
+                } else if let Some(item) = self.checks.get(id) {
+                    let _ = item.set_accelerator(accel);
+                }
+            }
+        }
+
         /// Bring the menus up to date with `state` (all of it again when `force`).
         pub(crate) fn show(mut self, state: State, force: bool) -> Self {
             if force || self.shown.as_ref() != Some(&state) {
@@ -426,8 +443,11 @@ mod mac {
                         item.set_checked(*on);
                     }
                 }
-                self.undo.set_enabled(state.can_undo);
-                self.redo.set_enabled(state.can_redo);
+                for (id, on) in [("undo-cell", state.can_undo), ("redo-cell", state.can_redo)] {
+                    if let Some(item) = self.plain.get(id) {
+                        item.set_enabled(on);
+                    }
+                }
                 if self.shown.as_ref().is_none_or(|s| s.recent != state.recent) {
                     while self.recent.remove_at(0).is_some() {}
                     for (i, name) in &state.recent {
@@ -533,6 +553,8 @@ mod other {
         pub(crate) fn chosen(&self) -> Vec<String> {
             Vec::new()
         }
+
+        pub(crate) fn set_keys(&self, _: &Keymap) {}
 
         pub(crate) fn show(self, _: State, _: bool) -> Self {
             self
