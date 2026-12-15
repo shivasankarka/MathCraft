@@ -1298,12 +1298,12 @@ pub fn integrate_definite_with(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Ass
     if let Some(f) = antiderivative {
         let inside_symbolic = symbolic_poles(e, x, a, b, asm)?;
         // An endpoint where the antiderivative is not defined (oo, or a pole) is replaced by a one-sided limit.
-        let end = |at: &Expr, side: crate::limits::Side| -> End {
-            match subs(&f, &[(x.clone(), at.clone())]) {
+        let end = |f: &Expr, at: &Expr, side: crate::limits::Side| -> End {
+            match subs(f, &[(x.clone(), at.clone())]) {
                 Ok(direct) if !has_singularity(&direct) => return End::Value(direct),
                 _ => {}
             }
-            match crate::limits::limit_side_with(&f, x, at, side, asm) {
+            match crate::limits::limit_side_with(f, x, at, side, asm) {
                 Ok(v) if has_singularity(&v) => End::Infinite,
                 Ok(v) => End::Value(v),
                 Err(_) => End::Unknown,
@@ -1335,7 +1335,11 @@ pub fn integrate_definite_with(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Ass
                 let backwards = sign_between(a, b, asm) == Some(Sign::Neg) && !inside_symbolic.is_empty();
                 let (upper, lower) =
                     if backwards { (crate::limits::Side::Right, crate::limits::Side::Left) } else { (crate::limits::Side::Left, crate::limits::Side::Right) };
-                match (end(q, upper), end(p, lower)) {
+                let f = match (eval_f64(p, &none), eval_f64(q, &none)) {
+                    (Ok(u), Ok(v)) if u.is_finite() && v.is_finite() => logs_of_positives(&f, x, 0.5 * (u + v)),
+                    _ => f.clone(),
+                };
+                match (end(&f, q, upper), end(&f, p, lower)) {
                     (End::Value(hi), End::Value(lo)) => parts.push(Expr::add(vec![hi, lo.neg()])),
                     (End::Infinite, _) | (_, End::Infinite) => {
                         return Err(MathError::domain("the integral diverges (the antiderivative is infinite at a pole or an infinite limit)"));
@@ -1586,6 +1590,20 @@ fn log_times_rational(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
         return Ok(Some(crate::simplify::simplify(&value)?));
     }
     Ok(None)
+}
+
+/// `f` with every `log(u)` whose `u` is negative at `x = at` written as `log(-u)`: the derivative is the same, and on a
+/// stretch where `u` stays negative the values are then real.
+fn logs_of_positives(f: &Expr, x: &Expr, at: f64) -> Expr {
+    if let Kind::Call(name, args) = f.kind()
+        && &**name == "log"
+        && let [u] = args.as_slice()
+        && u.contains(x)
+        && eval_f64(u, &|s: &str| (Some(s) == x.as_sym()).then_some(at)).is_ok_and(|v| v < 0.0)
+    {
+        return Expr::call("log", vec![u.neg()]);
+    }
+    f.map_children(|c| Ok(logs_of_positives(c, x, at))).unwrap_or_else(|_| f.clone())
 }
 
 /// Taylor coefficients `f^(k)(x0) / k!` for `k = 0..=order`.
