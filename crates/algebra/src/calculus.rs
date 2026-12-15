@@ -432,6 +432,10 @@ fn hyperbolic_to_exp(e: &Expr) -> MathResult<Expr> {
 /// with an even `m >= 2`, for a linear `u`. The reduction formulas are the standard ones (Stewart, Calculus, section
 /// 7.2). In the mixed products `sin**2` becomes `1 - cos**2` (or the reverse) and the single powers are integrated.
 fn reciprocal_trig_powers(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
+    // inside a trigonometric substitution the hyperbolic route gives the neater answer
+    if x.as_sym() == Some("_theta") {
+        return Ok(None);
+    }
     let factors: Vec<Expr> = match e.kind() {
         Kind::Mul(fs) => fs.clone(),
         _ => vec![e.clone()],
