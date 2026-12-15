@@ -1170,3 +1170,19 @@ fn quadratic_roots_and_binomials_with_symbols() {
     assert_eq!(ev("binomial(5, 2)"), "10");
     assert!(ev("summation(binomial(n, k), (k, 0, n))").contains("no closed form"));
 }
+
+#[test]
+fn polynomial_times_geometric_sums_to_a_symbolic_bound() {
+    assert_eq!(ev("summation(k*2**k, (k, 0, n))"), "2*n*2**n - 2*2**n + 2");
+    assert_eq!(ev("summation(k*2**k, (k, 3, n))"), "2*n*2**n - 2*2**n - 8");
+    // each closed form agrees with adding the terms, for several n
+    for (term, lo, from) in [("k*2**k", 0, 0), ("k**2*3**k", 1, 1), ("k*5**k", 2, 2), ("(2*k + 1)*3**k", 0, 0)] {
+        let check = format!("s = summation({term}, (k, {lo}, n))\n[s.subs(n, j) - summation({term}, (k, {lo}, j)) for j in range({from}, {from} + 6)]");
+        assert_eq!(ev(&check), "[0, 0, 0, 0, 0, 0]", "{term}");
+    }
+    let x = "s = summation(k*x**k, (k, 0, n))\n[simplify(s.subs(n, j) - summation(k*x**k, (k, 0, j))) for j in range(1, 5)]";
+    assert_eq!(ev(x), "[0, 0, 0, 0]");
+    // the infinite sum still needs |r| < 1
+    assert_eq!(ev("summation(k*(1/2)**k, (k, 0, oo))"), "2");
+    assert!(ev("summation(k*2**k, (k, 0, oo))").contains("no closed form"));
+}
