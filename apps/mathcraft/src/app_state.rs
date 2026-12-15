@@ -215,6 +215,8 @@ impl App {
         self.pretty = s.pretty_powers;
         self.ctx.set_theme(s.appearance);
         self.accent = s.accent.clone();
+        self.reduce_motion = s.reduce_motion;
+        set_motion(&self.ctx, self.reduce_motion);
         self.ctx.set_zoom_factor(s.zoom);
         self.config = dir;
         self.rebuild_themes();
@@ -236,6 +238,7 @@ impl App {
             appearance: self.ctx.options(|o| o.theme_preference),
             accent: self.accent.clone(),
             zoom: self.ctx.zoom_factor(),
+            reduce_motion: self.reduce_motion,
         }
     }
 
@@ -263,6 +266,7 @@ impl App {
         dark.apply(&ctx);
         light.apply(&ctx);
         configure_style(&ctx);
+        set_motion(&ctx, false);
         let (nb, status) = match &path {
             Some(p) => match std::fs::read_to_string(p) {
                 Ok(t) => (Notebook::from_text(&t), format!("Opened {}", file_name(p))),
@@ -286,6 +290,7 @@ impl App {
             changes: None,
             show_actions: true,
             focus_mode: false,
+            reduce_motion: false,
             focus_hint_until: 0.0,
             help_filter: String::new(),
             status,
