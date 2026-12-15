@@ -141,6 +141,12 @@ fn frame(ctx: &egui::Context, app: &mut App) {
     ctx.run_ui(egui::RawInput::default(), |ui| app.show(ui)).drop_without_applying_deltas();
 }
 
+/// One frame with `key` pressed.
+fn frame_with_key(ctx: &egui::Context, app: &mut App, key: Key) {
+    let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+    ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| app.show(ui)).drop_without_applying_deltas();
+}
+
 /// Render real frames of the welcome notebook until the kernel has finished every cell.
 #[test]
 fn welcome_notebook_renders_and_runs() {
@@ -1597,6 +1603,21 @@ fn start_page_focus_and_palette_screenshots() {
         harness.get_by_role(egui::accesskit::Role::TextInput).type_text("run");
         harness.run_steps(4);
         harness.render().unwrap().save(out.join(format!("dimmed-{name}.png"))).unwrap();
+        harness.key_press(Key::Escape);
+        harness.run_steps(3);
+        harness.key_press_modifiers(Modifiers::COMMAND, Key::Comma);
+        harness.run_steps(4);
+        harness.render().unwrap().save(out.join(format!("settings-{name}.png"))).unwrap();
+        if let Some(app) = harness.state_mut() {
+            app.settings_section = settings_page::Section::Keyboard;
+        }
+        harness.run_steps(3);
+        harness.render().unwrap().save(out.join(format!("keys-{name}.png"))).unwrap();
+        if let Some(app) = harness.state_mut() {
+            app.settings_query = "key".into();
+        }
+        harness.run_steps(3);
+        harness.render().unwrap().save(out.join(format!("search-{name}.png"))).unwrap();
     }
 }
 
@@ -1653,5 +1674,46 @@ fn f6_moves_between_the_sidebar_and_the_notebook() {
     app.cur.focus = None;
     app.cycle_region(&ctx, 1);
     assert!(app.cur.focus.is_some() && !app.sidebar_focus);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_settings_page_opens_searches_and_closes() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    frame(&ctx, &mut app);
+    assert!(!app.show_settings);
+    app.run_command(Cmd::Settings, &ctx);
+    frame(&ctx, &mut app);
+    assert!(app.show_settings);
+    // search looks through names and descriptions, and finds shortcuts by their command
+    assert!(settings_page::found("vim").len() == 1);
+    assert!(settings_page::found("superscripts").len() == 1);
+    assert!(settings_page::found("sidebar").contains(&"Keyboard shortcuts"));
+    assert!(settings_page::found("zzzz").is_empty());
+    // Esc clears the search first, then closes
+    app.settings_query = "vim".into();
+    frame_with_key(&ctx, &mut app, Key::Escape);
+    assert!(app.show_settings && app.settings_query.is_empty());
+    frame_with_key(&ctx, &mut app, Key::Escape);
+    assert!(!app.show_settings);
+}
+
+#[test]
+fn changing_a_key_in_the_settings_applies_at_once_and_is_saved() {
+    let ctx = egui::Context::default();
+    let dir = std::env::temp_dir().join(format!("mathcraft-rebind-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut app = App::with_context(ctx.clone(), None);
+    app.config = Some(dir.clone());
+    let k = keymap::parse_shortcut("Cmd+Alt+K").unwrap();
+    assert_eq!(app.keys.set(keymap::Bind::Focus, k), Ok(()));
+    app.keys_changed();
+    assert!(std::fs::read_to_string(dir.join("keys.json")).is_ok_and(|t| t.contains("focus") && t.contains("Cmd+Alt+K")));
+    // a taken key is refused
+    assert_eq!(app.keys.set(keymap::Bind::Save, k), Err(keymap::Bind::Focus));
+    app.keys.reset_all();
+    app.keys_changed();
+    assert!(!dir.join("keys.json").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
