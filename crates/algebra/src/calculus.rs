@@ -375,6 +375,9 @@ fn families(e: &Expr, x: &Expr, depth: u32) -> MathResult<Option<Expr>> {
     if let Some(r) = trig_powers(e, x)? {
         return Ok(Some(r));
     }
+    if let Some(r) = reciprocal_trig_powers(e, x)? {
+        return Ok(Some(r));
+    }
     if let Some(r) = exp_trig(e, x)? {
         return Ok(Some(r));
     }
@@ -423,6 +426,98 @@ fn hyperbolic_to_exp(e: &Expr) -> MathResult<Expr> {
         return Ok(Expr::add(vec![p, second]).div(&Expr::int(2)));
     }
     e.map_children(hyperbolic_to_exp)
+}
+
+/// `tan(u)**n` (n >= 2), `sin(u)**-n` and `cos(u)**-n` (n >= 3), and `sin(u)**m * cos(u)**-n` or `cos(u)**m * sin(u)**-n`
+/// with an even `m >= 2`, for a linear `u`. The reduction formulas are the standard ones (Stewart, Calculus, section
+/// 7.2). In the mixed products `sin**2` becomes `1 - cos**2` (or the reverse) and the single powers are integrated.
+fn reciprocal_trig_powers(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
+    let factors: Vec<Expr> = match e.kind() {
+        Kind::Mul(fs) => fs.clone(),
+        _ => vec![e.clone()],
+    };
+    // (function, exponent) for each factor, all with the same argument
+    let mut parts: Vec<(&str, i64)> = Vec::new();
+    let mut arg: Option<Expr> = None;
+    for f in &factors {
+        let (base, k) = match f.kind() {
+            Kind::Pow(b, k) => (b, k.as_i64()),
+            _ => (f, Some(1)),
+        };
+        let (Some(k), Kind::Call(name, args)) = (k, base.kind()) else { return Ok(None) };
+        let ([u], name) = (args.as_slice(), &**name) else { return Ok(None) };
+        let name = match name {
+            "sin" => "sin",
+            "cos" => "cos",
+            "tan" => "tan",
+            _ => return Ok(None),
+        };
+        if arg.get_or_insert_with(|| u.clone()) != u {
+            return Ok(None);
+        }
+        parts.push((name, k));
+    }
+    let Some(u) = arg else { return Ok(None) };
+    let Some((a, _)) = linear_in(&u, x)? else { return Ok(None) };
+    let anti = match parts.as_slice() {
+        [("tan", n)] if (2..=40).contains(n) => tan_power(*n, &u)?,
+        [(f @ ("sin" | "cos"), n)] if (-40..=-3).contains(n) => trig_power(*f == "sin", *n, &u)?,
+        [(f1 @ ("sin" | "cos"), p), (f2 @ ("sin" | "cos"), q)] if f1 != f2 => {
+            let ((m, n), neg_is_sin) = if *p > 0 { ((*p, *q), *f2 == "sin") } else { ((*q, *p), *f1 == "sin") };
+            if m < 2 || m % 2 != 0 || m > 40 || !(-40..=-1).contains(&n) {
+                return Ok(None);
+            }
+            // (1 - w**2)**(m/2) * w**n with w the function that has the negative power
+            let half = m / 2;
+            let mut total = Vec::new();
+            let mut binom = 1i64;
+            for i in 0..=half {
+                let sign = if i % 2 == 0 { 1 } else { -1 };
+                total.push(Expr::mul(vec![Expr::int(sign * binom), trig_power(neg_is_sin, n + 2 * i, &u)?]));
+                binom = binom * (half - i) / (i + 1);
+            }
+            Expr::add(total)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(expand(&anti.div(&a))?))
+}
+
+/// An antiderivative with respect to `u` of `tan(u)**n`, n >= 0: `tan**(n-1)/(n-1) - (the integral of tan**(n-2))`.
+fn tan_power(n: i64, u: &Expr) -> MathResult<Expr> {
+    guard(u)?;
+    let tan = Expr::call("tan", vec![u.clone()]);
+    Ok(match n {
+        0 => u.clone(),
+        1 => Expr::call("log", vec![Expr::call("cos", vec![u.clone()])]).neg(),
+        _ => Expr::add(vec![Expr::pow(&tan, &Expr::int(n - 1)).div(&Expr::int(n - 1)), tan_power(n - 2, u)?.neg()]),
+    })
+}
+
+/// An antiderivative with respect to `u` of `sin(u)**j` (or `cos(u)**j`) for any whole `j`. Negative powers use
+/// `sec**n = sec**(n-2)*tan/(n-1) + (n-2)/(n-1) * sec**(n-2)` and its cosecant twin; the bases are `sec` and `csc`.
+fn trig_power(is_sin: bool, j: i64, u: &Expr) -> MathResult<Expr> {
+    guard(u)?;
+    let (s, c) = (Expr::call("sin", vec![u.clone()]), Expr::call("cos", vec![u.clone()]));
+    if j >= 0 {
+        return trig_antiderivative(if is_sin { j } else { 0 }, if is_sin { 0 } else { j }, u);
+    }
+    let n = -j;
+    Ok(match (is_sin, n) {
+        // d/du [log(1 + sin) - log(cos)] = 1/cos, and d/du [log(1 - cos) - log(sin)] = 1/sin
+        (false, 1) => Expr::add(vec![Expr::call("log", vec![Expr::add(vec![Expr::one(), s])]), Expr::call("log", vec![c]).neg()]),
+        (true, 1) => Expr::add(vec![Expr::call("log", vec![Expr::add(vec![Expr::one(), c.neg()])]), Expr::call("log", vec![s]).neg()]),
+        (false, 2) => s.div(&c),
+        (true, 2) => c.div(&s).neg(),
+        (false, _) => {
+            let first = s.div(&Expr::pow(&c, &Expr::int(n - 1))).div(&Expr::int(n - 1));
+            Expr::add(vec![first, Expr::mul(vec![Expr::rational(n - 2, n - 1).unwrap_or_else(Expr::one), trig_power(false, j + 2, u)?])])
+        }
+        (true, _) => {
+            let first = c.div(&Expr::pow(&s, &Expr::int(n - 1))).div(&Expr::int(n - 1)).neg();
+            Expr::add(vec![first, Expr::mul(vec![Expr::rational(n - 2, n - 1).unwrap_or_else(Expr::one), trig_power(true, j + 2, u)?])])
+        }
+    })
 }
 
 /// `sin(u)**m * cos(u)**n` for a linear `u` and whole `m, n >= 0` with `m + n >= 2` (and `1/cos**2`, `1/sin**2`).
