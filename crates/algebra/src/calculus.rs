@@ -463,6 +463,12 @@ fn reciprocal_trig_powers(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
     }
     let Some(u) = arg else { return Ok(None) };
     let Some((a, _)) = linear_in(&u, x)? else { return Ok(None) };
+    // tan times sines and cosines is a product of sines and cosines alone
+    if parts.len() > 1 && parts.iter().any(|(f, _)| *f == "tan") {
+        let exponent = |name: &str| parts.iter().filter(|(f, _)| *f == name).map(|(_, k)| *k).sum::<i64>();
+        let (m, n) = (exponent("sin") + exponent("tan"), exponent("cos") - exponent("tan"));
+        parts = [("sin", m), ("cos", n)].into_iter().filter(|(_, k)| *k != 0).collect();
+    }
     let anti = match parts.as_slice() {
         [("tan", n)] if (2..=40).contains(n) => tan_power(*n, &u)?,
         [(f @ ("sin" | "cos"), n)] if (-40..=-3).contains(n) => trig_power(*f == "sin", *n, &u)?,
