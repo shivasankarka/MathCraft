@@ -70,8 +70,11 @@ plot(f, (x, 0, 20))
 # - Text cells accept `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, `[links](https://example.org)`, `$maths$`,
 #   lists, quotes and `| tables |`.
 # - MathCraft remembers your tabs, folder, scroll positions and settings between sessions, and shows each notebook's last
-#   results (dimmed until a cell runs) when you open it. Theme and accent colour are in the palette;
-#   `theme.json` can override any colour.
+#   results (dimmed until a cell runs) when you open it. Theme and accent colour are in the palette (type a colour such
+#   as `#2a9d8f` there to use it); `theme.json` can override any colour.
+# - **Cmd+Shift+M** shows only the notebook (focus mode). **F6** moves between the sidebar and the notebook. Commands that
+#   cannot run right now are dimmed in the palette, with the reason. Palette > Reduce motion turns the animations off.
+# - Palette > Keyboard shortcuts lists every key; a `keys.json` in the settings folder changes them.
 #
 # **Folders and git**
 # - Open a folder (File > Open folder) and the sidebar lists its notebooks. If it is a git repository, notebooks
