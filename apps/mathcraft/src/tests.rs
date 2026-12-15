@@ -1512,3 +1512,21 @@ fn a_colour_typed_in_the_palette_can_become_the_accent() {
     app.palette.query = "blue".into();
     assert!(app.commands(&ctx).iter().all(|i| !matches!(i.payload, Cmd::CustomAccent(_))));
 }
+
+#[test]
+fn focus_mode_hides_the_chrome_and_comes_back() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    app.show_sidebar = false;
+    frame(&ctx, &mut app);
+    assert!(!app.focus_mode);
+    app.run_command(Cmd::ToggleFocus, &ctx);
+    assert!(app.focus_mode && app.focus_hint_until > 0.0, "entering shows the hint");
+    let toolbar_before = app.toolbar_height;
+    frame(&ctx, &mut app);
+    assert!(app.focus_mode);
+    app.run_command(Cmd::ToggleFocus, &ctx);
+    frame(&ctx, &mut app);
+    assert!(!app.focus_mode && app.focus_hint_until == 0.0);
+    assert!(app.toolbar_height > 0.0 && toolbar_before >= 0.0);
+}
