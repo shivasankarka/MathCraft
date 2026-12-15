@@ -1330,6 +1330,32 @@ fn square_root_quotients_at_infinity_take_their_sign_from_the_leading_terms() {
 }
 
 #[test]
+fn powers_of_tan_sec_and_csc_integrate_and_differentiate_back() {
+    for f in [
+        "tan(x)**3",
+        "tan(x)**4",
+        "sec(x)**3",
+        "cos(x)**-5",
+        "1/sin(x)**3",
+        "1/sin(x)**4",
+        "sin(x)**2/cos(x)",
+        "cos(x)**2/sin(x)",
+        "sin(x)**4/cos(x)**2",
+        "cos(x)**4/sin(x)**3",
+        "tan(2*x)**3",
+        "sin(3*x)**2/cos(3*x)**3",
+    ] {
+        for at in ["0.7", "2.3"] {
+            let gap = ev(&format!("F = integrate({f}, x)\nN((diff(F, x) - ({f})).subs(x, {at}))"));
+            let v: f64 = gap.parse().unwrap_or(f64::NAN);
+            assert!(v.abs() < 1e-9, "{f} at {at}: {gap}");
+        }
+    }
+    assert_eq!(ev("integrate(tan(x)**3, x)"), "tan(x)**2/2 + log(cos(x))");
+    assert_eq!(ev("integrate(sin(x)**2/cos(x), x)"), "log(sin(x) + 1) - log(cos(x)) - sin(x)");
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
