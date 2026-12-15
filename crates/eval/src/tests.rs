@@ -1236,3 +1236,17 @@ fn solve_powers_of_a_common_whole_base() {
     assert_eq!(ev("abs(N(4**(log(3)/log(2)) - 2**(log(3)/log(2) + 1) - 3)) < 1e-9"), "True");
     assert!(ev("solve(4**x - 2**(x+1) - 3, x)").contains("log(3)/log(2)"));
 }
+
+#[test]
+fn euler_cauchy_equations() {
+    assert_eq!(ev("y = symbols('y'); dsolve(x**2*diff(y(x),x,2) - 2*y(x), y(x))"), "y(x) == C1*x**2 + C2/x");
+    assert_eq!(ev("y = symbols('y'); dsolve(x**2*diff(y(x),x,2) - x*diff(y(x),x) + y(x), y(x))"), "y(x) == x*(C2*log(x) + C1)");
+    assert_eq!(ev("y = symbols('y'); dsolve(x**2*diff(y(x),x,2) - 2*y(x), y(x), ics=[1, 0], x0=1)"), "y(x) == (x**3 + 2)/(3*x)");
+    // each solution put back into its equation leaves zero
+    for (a, b) in [(0, -2), (1, 1), (-1, 1), (3, 5)] {
+        let solved = ev(&format!("y = symbols('y'); dsolve(x**2*diff(y(x),x,2) + ({a})*x*diff(y(x),x) + ({b})*y(x), y(x))"));
+        let rhs = solved.trim_start_matches("y(x) == ");
+        let code = format!("s = {rhs}\nsimplify(x**2*diff(s,x,2) + ({a})*x*diff(s,x) + ({b})*s)");
+        assert_eq!(ev(&code), "0", "a = {a}, b = {b}: {solved}");
+    }
+}
