@@ -233,7 +233,8 @@ pub fn is_nonzero(e: &Expr, asm: &Assumptions) -> bool {
 
 /// Rewrite `e` using what the assumptions allow.
 pub fn refine(e: &Expr, asm: &Assumptions) -> MathResult<Expr> {
-    refine_with(e, asm, 4)
+    // refining can leave logarithms of numbers such as log(1/2) + log(2)/2: combine them
+    crate::simplify::prime_logs(&refine_with(e, asm, 4)?)
 }
 
 /// `fuel` bounds how often a rewrite may feed another one.
