@@ -87,6 +87,10 @@ impl App {
 
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         // Cell-level undo only when no text editor has the keyboard (the editor's own undo handles typing).
+        // while a key is being chosen on the settings page, keys are not commands
+        if self.key_capture.is_some() {
+            return;
+        }
         let editing = ctx.egui_wants_keyboard_input();
         let pressed = self.keys.pressed_all(ctx, |b| !(editing && matches!(b, Bind::UndoCell | Bind::RedoCell)));
         // Cmd+Shift+P is kept as a second way to the palette, as in other editors
@@ -118,6 +122,7 @@ impl App {
                     self.cur.set_view(to);
                 }
                 Bind::Focus => self.toggle_focus(),
+                Bind::Settings => self.open_settings(),
                 Bind::NextRegion => self.cycle_region(ctx, 1),
                 Bind::PrevRegion => self.cycle_region(ctx, -1),
             }
