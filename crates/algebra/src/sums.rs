@@ -52,7 +52,7 @@ pub fn summation(f: &Expr, k: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Ex
     if *b == Expr::infinity()
         && let Some(lo) = a.as_i64()
     {
-        if let Some(v) = polynomial_times_geometric(f, k, lo)? {
+        if let Some(v) = polynomial_times_geometric(f, k, &Expr::int(lo), None)? {
             return Ok(Some(v));
         }
         if let Some(v) = rational_tail(f, k, lo)? {
@@ -66,12 +66,18 @@ pub fn summation(f: &Expr, k: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Ex
     {
         return Ok(Some(v));
     }
+    if *b != Expr::infinity()
+        && let Some(v) = polynomial_times_geometric(f, k, a, Some(b))?
+    {
+        return Ok(Some(v));
+    }
     geometric(f, k, a, b)
 }
 
-/// `sum(P(k) * r**k, k = a..oo)` with `|r| < 1` a number: the geometric series `q**a/(1 - q)` differentiated with `q d/dq`
-/// once per power of `k`.
-fn polynomial_times_geometric(f: &Expr, k: &Expr, a: i64) -> MathResult<Option<Expr>> {
+/// `sum(P(k) * r**k, k = a..b)`: the geometric series `(q**a - q**(b+1))/(1 - q)`, or `q**a/(1 - q)` to infinity (`upper`
+/// is `None`, and `|r| < 1` must hold for a number), differentiated with `q d/dq` once per power of `k`. A symbolic `r` is
+/// taken to differ from 1, as in the plain geometric sum.
+fn polynomial_times_geometric(f: &Expr, k: &Expr, a: &Expr, upper: Option<&Expr>) -> MathResult<Option<Expr>> {
     let factors: Vec<Expr> = match f.kind() {
         Kind::Mul(fs) => fs.clone(),
         _ => vec![f.clone()],
@@ -89,7 +95,10 @@ fn polynomial_times_geometric(f: &Expr, k: &Expr, a: i64) -> MathResult<Option<E
     }
     let Some((at, base, shift)) = found else { return Ok(None) };
     let rest = Expr::mul(factors.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, t)| t.clone()).collect());
-    if !rest.contains(k) || !eval_f64(&base, &|_| None).is_ok_and(|v| v.abs() < 1.0) {
+    if !rest.contains(k) || (upper.is_none() && !eval_f64(&base, &|_| None).is_ok_and(|v| v.abs() < 1.0)) {
+        return Ok(None);
+    }
+    if upper.is_some() && base.is_one() {
         return Ok(None);
     }
     let Some(coeffs) = to_poly(&rest, k)? else { return Ok(None) };
@@ -97,13 +106,36 @@ fn polynomial_times_geometric(f: &Expr, k: &Expr, a: i64) -> MathResult<Option<E
         return Ok(None);
     }
     let q = Expr::sym("_q");
-    let mut g = Expr::pow(&q, &Expr::int(a)).div(&Expr::add(vec![Expr::one(), q.neg()]));
+    let first = Expr::pow(&q, a);
+    let numerator = match upper {
+        Some(b) => Expr::add(vec![first, Expr::pow(&q, &Expr::add(vec![b.clone(), Expr::one()])).neg()]),
+        None => first,
+    };
+    let mut g = numerator.div(&Expr::add(vec![Expr::one(), q.neg()]));
     let mut total = Vec::new();
     for c in &coeffs {
         total.push(Expr::mul(vec![c.clone(), subs(&g, &[(q.clone(), base.clone())])?]));
         g = Expr::mul(vec![q.clone(), crate::calculus::diff(&g, &q)?]);
     }
-    Ok(Some(expand(&Expr::mul(vec![shift, Expr::add(total)]))?))
+    let sum = Expr::mul(vec![shift, Expr::add(total)]);
+    // the powers of a finite sum come out as r**(n + 1), r**n and so on: share one form so they combine
+    let sum = match upper {
+        Some(b) => split_shift(&sum, b)?,
+        None => sum,
+    };
+    Ok(Some(expand(&sum)?))
+}
+
+/// `r**(n + 3)` becomes `r**3 * r**n` for the upper bound `n`.
+fn split_shift(e: &Expr, upper: &Expr) -> MathResult<Expr> {
+    if let Kind::Pow(base, exponent) = e.kind()
+        && let Kind::Add(terms) = exponent.kind()
+        && terms.contains(upper)
+    {
+        let rest: Vec<Expr> = terms.iter().filter(|t| *t != upper).cloned().collect();
+        return Ok(Expr::mul(vec![Expr::pow(base, &Expr::add(rest)), Expr::pow(base, upper)]));
+    }
+    e.map_children(|c| split_shift(c, upper))
 }
 
 /// `1 + 1/2**p + ... + 1/n**p`.
@@ -391,7 +423,7 @@ fn power_series(f: &Expr, k: &Expr, a: i64) -> MathResult<Option<Expr>> {
     }
     if !polynomial.is_empty() {
         let q = Expr::mul(vec![Expr::add(polynomial), Expr::pow(&z, k), c.clone()]);
-        let Some(v) = polynomial_times_geometric(&q, k, a)? else { return Ok(None) };
+        let Some(v) = polynomial_times_geometric(&q, k, &Expr::int(a), None)? else { return Ok(None) };
         total.push(v);
     }
     Ok(Some(expand(&Expr::mul(vec![c, Expr::add(total)]))?))
