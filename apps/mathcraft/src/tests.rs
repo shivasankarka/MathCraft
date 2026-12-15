@@ -1584,6 +1584,7 @@ fn start_page_focus_and_palette_screenshots() {
                     let mut a = App::with_context(ui.ctx().clone(), None);
                     a.replace_notebook(Notebook::from_text("# %%\n"), None);
                     a.tip = 2;
+                    a.recent = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"), PathBuf::from("/notes/old-orbits.py")];
                     a
                 })
                 .show(ui)
@@ -1716,4 +1717,27 @@ fn changing_a_key_in_the_settings_applies_at_once_and_is_saved() {
     app.keys_changed();
     assert!(!dir.join("keys.json").exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_recent_file_that_is_gone_is_marked_and_can_be_taken_off_the_list() {
+    let ctx = egui::Context::default();
+    let mut app = App::with_context(ctx.clone(), None);
+    let here = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let gone = std::path::PathBuf::from("/no/such/folder/gone.py");
+    app.recent = vec![gone.clone(), here.clone()];
+    frame(&ctx, &mut app);
+    let marked: Vec<bool> = app.start_info(&ctx).recent.iter().map(|r| r.missing).collect();
+    assert_eq!(marked, [true, false]);
+    app.run_command(Cmd::ForgetRecent(gone), &ctx);
+    assert_eq!(app.recent, [here]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_system_accent_resolves_to_a_preset_and_is_kept_in_the_settings() {
+    let resolved = settings::accent_colors(settings::SYSTEM_ACCENT);
+    assert!(settings::ACCENTS.iter().any(|(name, ..)| settings::accent_colors(name) == resolved));
+    let saved = settings::Settings { accent: Some(settings::SYSTEM_ACCENT.into()), ..Default::default() }.to_json();
+    assert_eq!(settings::Settings::parse(&saved).accent.as_deref(), Some(settings::SYSTEM_ACCENT));
 }
