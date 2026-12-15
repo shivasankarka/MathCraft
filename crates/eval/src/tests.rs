@@ -960,7 +960,7 @@ fn classic_power_series() {
     assert_eq!(ev("summation(1/(k*(k+1)), (k, 1, n))"), "1 - 1/(n + 1)");
     assert_eq!(ev("summation(2**k/factorial(k), (k, 0, oo))"), "exp(2)");
     // the harmonic series has no closed form
-    assert!(ev("summation(1/k, (k, 1, oo))").contains("no closed form"));
+    assert!(ev("summation(1/k, (k, 1, oo))").contains("diverges"));
 }
 
 #[test]
@@ -1168,7 +1168,7 @@ fn quadratic_roots_and_binomials_with_symbols() {
     assert_eq!(ev("binomial(n, 2)"), "n*(n - 1)/2");
     assert_eq!(ev("binomial(n, k)"), "Gamma(n + 1)/(Gamma(k + 1)*Gamma(-k + n + 1))");
     assert_eq!(ev("binomial(5, 2)"), "10");
-    assert!(ev("summation(binomial(n, k), (k, 0, n))").contains("no closed form"));
+    assert_eq!(ev("summation(binomial(n, k), (k, 0, n))"), "2**n");
 }
 
 #[test]
@@ -1184,5 +1184,25 @@ fn polynomial_times_geometric_sums_to_a_symbolic_bound() {
     assert_eq!(ev(x), "[0, 0, 0, 0]");
     // the infinite sum still needs |r| < 1
     assert_eq!(ev("summation(k*(1/2)**k, (k, 0, oo))"), "2");
-    assert!(ev("summation(k*2**k, (k, 0, oo))").contains("no closed form"));
+    assert!(ev("summation(k*2**k, (k, 0, oo))").contains("diverges"));
+}
+
+#[test]
+fn infinite_sums_that_diverge_say_so() {
+    for code in ["summation(1/k, (k, 1, oo))", "summation(k*2**k, (k, 0, oo))", "summation(3**k, (k, 0, oo))", "summation(k**2, (k, 1, oo))"] {
+        assert!(ev(code).contains("diverges") || ev(code).contains("converge"), "{code}: {}", ev(code));
+    }
+    assert_eq!(ev("summation(1/(k*(k+1)), (k, 1, oo))"), "1");
+}
+
+#[test]
+fn binomial_sums_use_the_binomial_theorem() {
+    assert_eq!(ev("summation(k*binomial(n,k), (k, 0, n))"), "n*2**(n - 1)");
+    assert_eq!(ev("summation(binomial(n,k)*x**k, (k, 0, n))"), "(x + 1)**n");
+    assert_eq!(ev("summation(binomial(n,k), (k, 0, n))"), "2**n");
+    // each form agrees with adding the terms for several n
+    for term in ["k**2*binomial(n,k)", "k*binomial(n,k)*2**k", "(3*k + 1)*binomial(n,k)"] {
+        let check = format!("s = summation({term}, (k, 0, n))\n[simplify(s.subs(n, j) - summation(({term}).subs(n, j), (k, 0, j))) for j in range(1, 8)]");
+        assert_eq!(ev(&check), "[0, 0, 0, 0, 0, 0, 0]", "{term}");
+    }
 }
