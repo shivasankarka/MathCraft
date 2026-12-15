@@ -26,36 +26,36 @@ impl App {
             if self.native_menu.is_none() {
                 ui.menu_button("File", |ui| {
                     ui.spacing_mut().button_padding = vec2(12.0, 5.0);
-                    if Self::menu_item(ui, theme, &ctx, "New", Some((Modifiers::COMMAND, Key::N))) {
+                    if Self::menu_item(ui, theme, "New", Some(self.keys.text(&ctx, Bind::New))) {
                         self.new_file();
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Open…", Some((Modifiers::COMMAND, Key::O))) {
+                    if Self::menu_item(ui, theme, "Open…", Some(self.keys.text(&ctx, Bind::Open))) {
                         self.open_file();
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Open Folder…", None) {
+                    if Self::menu_item(ui, theme, "Open Folder…", None) {
                         self.open_folder();
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Show or hide sidebar", Some((Modifiers::COMMAND, Key::B))) {
+                    if Self::menu_item(ui, theme, "Show or hide sidebar", Some(self.keys.text(&ctx, Bind::Sidebar))) {
                         self.toggle_sidebar();
                     }
                     ui.separator();
-                    if Self::menu_item(ui, theme, &ctx, "Close tab", Some((Modifiers::COMMAND, Key::W))) {
+                    if Self::menu_item(ui, theme, "Close tab", Some(self.keys.text(&ctx, Bind::CloseTab))) {
                         self.close_tab(self.cur.id);
                     }
                     ui.separator();
-                    if Self::menu_item(ui, theme, &ctx, "Save", Some((Modifiers::COMMAND, Key::S))) {
+                    if Self::menu_item(ui, theme, "Save", Some(self.keys.text(&ctx, Bind::Save))) {
                         self.save(false);
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Save As…", None) {
+                    if Self::menu_item(ui, theme, "Save As…", None) {
                         self.save(true);
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Import Mathematica file…", None) {
+                    if Self::menu_item(ui, theme, "Import Mathematica file…", None) {
                         self.pick_mathematica();
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Export as HTML…", None) {
+                    if Self::menu_item(ui, theme, "Export as HTML…", None) {
                         self.export_html();
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Export as PDF…", None) {
+                    if Self::menu_item(ui, theme, "Export as PDF…", None) {
                         self.export_pdf();
                     }
                     ui.menu_button("Open example", |ui| {
@@ -80,28 +80,28 @@ impl App {
                 });
                 ui.menu_button("Edit", |ui| {
                     ui.add_enabled_ui(self.cur.can_undo(), |ui| {
-                        if Self::menu_item(ui, theme, &ctx, "Undo cell change", Some((Modifiers::COMMAND, Key::Z))) {
+                        if Self::menu_item(ui, theme, "Undo cell change", Some(self.keys.text(&ctx, Bind::UndoCell))) {
                             self.undo_cells();
                         }
                     });
                     ui.add_enabled_ui(self.cur.can_redo(), |ui| {
-                        if Self::menu_item(ui, theme, &ctx, "Redo cell change", Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::Z))) {
+                        if Self::menu_item(ui, theme, "Redo cell change", Some(self.keys.text(&ctx, Bind::RedoCell))) {
                             self.redo_cells();
                         }
                     });
                     ui.separator();
-                    if Self::menu_item(ui, theme, &ctx, "Find and replace…", Some((Modifiers::COMMAND, Key::F))) {
+                    if Self::menu_item(ui, theme, "Find and replace…", Some(self.keys.text(&ctx, Bind::Find))) {
                         self.open_find();
                     }
                 });
                 ui.menu_button("Run", |ui| {
-                    if Self::menu_item(ui, theme, &ctx, "Run all", Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter))) {
+                    if Self::menu_item(ui, theme, "Run all", Some(self.keys.text(&ctx, Bind::RunAll))) {
                         self.run(RunRequest::All);
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Run stale cells", None) {
+                    if Self::menu_item(ui, theme, "Run stale cells", None) {
                         self.run(RunRequest::Stale);
                     }
-                    if Self::menu_item(ui, theme, &ctx, "Interrupt", Some((Modifiers::COMMAND, Key::Period))) {
+                    if Self::menu_item(ui, theme, "Interrupt", Some(self.keys.text(&ctx, Bind::Interrupt))) {
                         self.cur.kernel.interrupt();
                     }
                 });
@@ -117,7 +117,7 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
-                    if Self::menu_item(ui, theme, &ctx, "Focus mode", Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::M))) {
+                    if Self::menu_item(ui, theme, "Focus mode", Some(self.keys.text(&ctx, Bind::Focus))) {
                         self.toggle_focus();
                     }
                 });
@@ -372,6 +372,61 @@ impl App {
             self.insert_code(&what, ctx);
         }
         self.show_symbols = open;
+    }
+
+    /// The list of keyboard shortcuts, and how to change them.
+    pub(crate) fn keys_window(&mut self, ctx: &egui::Context, theme: &Theme) {
+        if !self.show_keys {
+            return;
+        }
+        let mut open = true;
+        let file = self.config.as_ref().map(|d| d.join("keys.json"));
+        let mut create = false;
+        egui::Window::new("Keyboard shortcuts")
+            .title_bar(false)
+            .default_rect(egui::Rect::from_min_size(ctx.content_rect().center_top() + vec2(-250.0, 64.0), vec2(500.0, 520.0)))
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Keyboard shortcuts").font(egui::FontId::new(theme::TEXT_TITLE, fonts::strong_family())).color(theme.text));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if icons::button(ui, theme, Icon::Close, "Close").clicked() {
+                            open = false;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                egui::Grid::new("key-list").num_columns(2).spacing([18.0, 7.0]).show(ui, |ui| {
+                    for bind in keymap::ALL {
+                        ui.label(RichText::new(bind.label()).size(theme::TEXT_UI).color(theme.text_dim));
+                        widgets::keycap(ui, theme, &self.keys.text(ctx, bind));
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(10.0);
+                ui.separator();
+                ui.label(
+                    RichText::new("To change a key, edit keys.json in the settings folder and restart. Use names such as Cmd+Shift+K.")
+                        .size(theme::TEXT_CAPTION)
+                        .color(theme.text_faint),
+                );
+                if let Some(f) = &file {
+                    ui.label(RichText::new(f.display().to_string()).size(theme::TEXT_CAPTION).color(theme.text_faint));
+                    if !f.exists() && ui.button("Create it with the current keys").clicked() {
+                        create = true;
+                    }
+                }
+                for note in &self.keys.notes {
+                    ui.label(RichText::new(note).size(theme::TEXT_CAPTION).color(theme.warn));
+                }
+            });
+        if create && let Some(f) = file {
+            self.status = match std::fs::create_dir_all(f.parent().unwrap_or(&f)).and_then(|()| std::fs::write(&f, self.keys.template())) {
+                Ok(()) => format!("Wrote {}", f.display()),
+                Err(e) => format!("Could not write {}: {e}", f.display()),
+            };
+        }
+        self.show_keys = open;
     }
 
     pub(crate) fn status_bar(&self, ui: &mut egui::Ui, theme: &Theme) {
