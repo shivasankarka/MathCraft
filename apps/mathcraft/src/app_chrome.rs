@@ -116,6 +116,10 @@ impl App {
                         self.cur.set_view(view);
                         ui.close();
                     }
+                    ui.separator();
+                    if Self::menu_item(ui, theme, &ctx, "Focus mode", Some((Modifiers::COMMAND | Modifiers::SHIFT, Key::M))) {
+                        self.toggle_focus();
+                    }
                 });
             }
             if ui.button("Commands").on_hover_text("Search every command (⌘P)").clicked() {
