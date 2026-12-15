@@ -4,6 +4,8 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 
 ## 0.8.0 (unreleased)
 
+- `series` expands at `oo` and `-oo` in powers of `1/x`, as in `series(exp(1/x), x, oo, 4)`.
+- Fixed a wrong series when a reciprocal sat inside a product: `series(x**-2/(x**-1 + 1), x, 0, 3)` gave `-1/x - 1 - ...` instead of `1/x - 1 + ...`.
 - `dsolve` solves Euler-Cauchy equations with a forcing term, and `y'' + y = tan(x)` (the integrator now reads `sin(x)*tan(x)` as `sin(x)**2/cos(x)`).
 - On a Mac the accent colour can follow the system's (the first swatch in Settings; read when MathCraft starts).
 - Recent files that no longer exist stay on the start page, dimmed, with a Remove button.
