@@ -2,6 +2,10 @@
 
 User-facing changes per version. Planning notes and status live in `refs/` (not tracked).
 
+## 0.8.0 (unreleased)
+
+- Fixed: a pole at a fixed place with a symbolic end of integration could be assumed to lie outside the interval. `integrate(1/x**2, (x, t, 1))` gave `1/t - 1` for any `t`, which is right only for `t > 0`. It now says that where the pole lies is not known and names the declaration (`t = symbols('t', positive=True)` gives `1/t - 1`; a negative `t` reports divergence).
+
 ## 0.7.0 (2026-12-16)
 
 - Definite integrals and limits use declared assumptions. With `a = symbols('a', positive=True)`, `integrate(exp(-a*x), (x, 0, oo))` is `1/a`, Gaussians and `1/(x**2 + a)` integrate over infinite ranges, and `limit(exp(-a*x), x, oo)` is `0`. Without the declaration the error says which symbol to declare. Gaussians multiplied by a power of `x` still need a numeric coefficient.
