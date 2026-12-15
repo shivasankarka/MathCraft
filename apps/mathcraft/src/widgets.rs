@@ -161,33 +161,6 @@ pub(crate) fn choice(ui: &mut egui::Ui, theme: &Theme, label: &str, selected: bo
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The accent colours as a row of dots; the chosen one has a ring. Returns the name clicked.
-pub(crate) fn accent_row(ui: &mut egui::Ui, theme: &Theme, current: Option<&str>) -> Option<&'static str> {
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        ui.spacing_mut().item_spacing.x = 6.0;
-        for (name, dark, light) in settings::ACCENTS {
-            let [r, g, b] = if theme.dark { dark } else { light };
-            let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::click());
-            let selected = current.unwrap_or("blue") == name;
-            ui.painter().circle_filled(rect.center(), 7.0, Color32::from_rgb(r, g, b));
-            if selected || resp.hovered() {
-                ui.painter().circle_stroke(rect.center(), 10.0, Stroke::new(1.5, if selected { theme.text } else { theme.border_strong }));
-            }
-            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
-                picked = Some(name);
-            }
-        }
-    });
-    picked
-}
-
-pub(crate) fn menu_section(ui: &mut egui::Ui, theme: &Theme, title: &str) {
-    ui.add_space(2.0);
-    ui.label(RichText::new(title).font(egui::FontId::new(11.5, fonts::strong_family())).color(theme.text_faint));
-}
-
 /// A note under a cell: problems found before running (warning) or the error from running (error). A tinted strip
 /// with a coloured rule and icon on the left; the message itself is in the normal text colour so it stays readable.
 pub(crate) fn banner(ui: &mut egui::Ui, theme: &Theme, icon: Icon, color: Color32, code: Option<&str>, message: &str) {
