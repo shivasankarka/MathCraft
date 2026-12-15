@@ -57,13 +57,17 @@ impl App {
         ctx.request_repaint_after(every);
     }
 
-    /// What the start page shows: files opened before that still exist, and the current tip.
+    /// What the start page shows: files opened before (marked when they are gone), and the current tip.
     pub(crate) fn start_info(&self, ctx: &egui::Context) -> start::StartInfo {
         let recent = self
             .recent
             .iter()
-            .filter(|p| p.is_file())
-            .map(|p| (file_name(p), p.parent().map(|d| d.display().to_string()).unwrap_or_default(), p.clone()))
+            .map(|p| start::Recent {
+                name: file_name(p),
+                folder: p.parent().map(|d| d.display().to_string()).unwrap_or_default(),
+                missing: !p.is_file(),
+                path: p.clone(),
+            })
             .collect();
         let tips = start::tips(ctx);
         let tip = (!self.hide_tips).then(|| (tips.get(self.tip).cloned().unwrap_or_default(), self.tip + 1, tips.len()));
