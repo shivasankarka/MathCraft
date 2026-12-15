@@ -116,29 +116,35 @@ impl App {
             hairline(root, &theme, bottom.response.rect.x_range(), bottom.response.rect.top() + 0.5);
         }
 
-        if self.show_sidebar && !focus
-            && let Some(folder) = self.folder.clone()
-        {
+        if let Some(folder) = self.folder.clone() {
             let tree = std::mem::take(&mut self.tree);
             let open: Vec<(PathBuf, bool, bool)> =
                 std::iter::once(&self.cur).chain(&self.others).filter_map(|d| d.path.clone().map(|p| (p, d.dirty, d.id == self.cur.id))).collect();
             let open_files: Vec<OpenFile<'_>> = open.iter().map(|(p, dirty, active)| OpenFile { path: p, dirty: *dirty, active: *active }).collect();
+            // the sidebar slides in and out (instantly when motion is reduced); focus mode folds it without forgetting the choice
+            let mut expanded = self.show_sidebar && !focus;
             let side = egui::Panel::left("sidebar")
                 .resizable(true)
+                .drag_to_open(false)
                 .default_size(232.0)
                 .size_range(160.0..=420.0)
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin::symmetric(4, 0)))
-                .show(root, |ui| sidebar::sidebar(ui, &theme, &folder, &tree, &mut self.collapsed, &open_files, self.git.as_ref()));
-            let r = side.response.rect;
-            root.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, theme.separator));
+                .show_collapsible(root, &mut expanded, |ui| sidebar::sidebar(ui, &theme, &folder, &tree, &mut self.collapsed, &open_files, self.git.as_ref()));
+            if !focus {
+                self.show_sidebar = expanded;
+            }
             self.tree = tree;
-            match side.inner {
-                Some(SideAction::Open(p)) => self.open_path(p),
-                Some(SideAction::NewFile) => self.new_in_folder(),
-                Some(SideAction::Refresh) => self.rescan(),
-                Some(SideAction::OpenFolder) => self.open_folder(),
-                None => {}
+            if let Some(side) = side {
+                let r = side.response.rect;
+                root.painter().vline(r.right() - 0.5, r.y_range(), Stroke::new(1.0, theme.separator));
+                match side.inner {
+                    Some(SideAction::Open(p)) => self.open_path(p),
+                    Some(SideAction::NewFile) => self.new_in_folder(),
+                    Some(SideAction::Refresh) => self.rescan(),
+                    Some(SideAction::OpenFolder) => self.open_folder(),
+                    None => {}
+                }
             }
         }
 
