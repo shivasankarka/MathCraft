@@ -37,7 +37,8 @@ impl App {
             item("View", "Show or hide the sidebar", key(Bind::Sidebar), Cmd::ToggleSidebar),
             item("View", &format!("Focus mode: only the notebook ({})", on(self.focus_mode)), key(Bind::Focus), Cmd::ToggleFocus),
             item("Edit", "Find and replace in all cells", key(Bind::Find), Cmd::Find),
-            item("View", "Keyboard shortcuts", String::new(), Cmd::KeyList),
+            item("Settings", "Open the settings", key(Bind::Settings), Cmd::Settings),
+            item("Settings", "Keyboard shortcuts", String::new(), Cmd::KeyList),
             item("View", "Browse all functions", key(Bind::Functions), Cmd::Functions),
             item("View", "Insert symbols and formulas", key(Bind::Symbols), Cmd::Symbols),
             item("View", "Changes since the last git commit", String::new(), Cmd::Changes),
@@ -131,7 +132,11 @@ impl App {
             Cmd::View(v) => self.cur.set_view(v),
             Cmd::ToggleSidebar => self.toggle_sidebar(),
             Cmd::ToggleFocus => self.toggle_focus(),
-            Cmd::KeyList => self.show_keys = true,
+            Cmd::KeyList => {
+                self.settings_section = settings_page::Section::Keyboard;
+                self.open_settings();
+            }
+            Cmd::Settings => self.open_settings(),
             Cmd::Functions => self.show_help = true,
             Cmd::Symbols => self.show_symbols = true,
             Cmd::Changes => self.open_changes(),
