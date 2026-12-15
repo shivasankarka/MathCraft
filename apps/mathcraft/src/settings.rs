@@ -17,11 +17,13 @@ pub struct Settings {
     pub accent: Option<String>,
     /// Interface scale (Cmd/Ctrl + and - change it); 1.0 is the default size.
     pub zoom: f32,
+    /// No sliding or fading: panels and hover changes switch at once.
+    pub reduce_motion: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { vim: false, pretty_powers: true, appearance: ThemePreference::System, accent: None, zoom: 1.0 }
+        Settings { vim: false, pretty_powers: true, appearance: ThemePreference::System, accent: None, zoom: 1.0, reduce_motion: false }
     }
 }
 
@@ -54,6 +56,9 @@ impl Settings {
             Some("dark") => ThemePreference::Dark,
             _ => ThemePreference::System,
         };
+        if let Some(Value::Bool(v)) = m.get("reduce_motion") {
+            s.reduce_motion = *v;
+        }
         s.accent = m.get("accent").and_then(Value::as_str).filter(|a| accent_colors(a).is_some()).map(str::to_owned);
         if let Some(z) = m.get("zoom").and_then(Value::as_f64).filter(|z| z.is_finite()) {
             s.zoom = (z as f32).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
@@ -71,6 +76,9 @@ impl Settings {
         m.insert("vim".into(), json!(self.vim));
         m.insert("pretty_powers".into(), json!(self.pretty_powers));
         m.insert("appearance".into(), json!(appearance));
+        if self.reduce_motion {
+            m.insert("reduce_motion".into(), json!(true));
+        }
         if let Some(a) = &self.accent {
             m.insert("accent".into(), json!(a));
         }
@@ -149,7 +157,7 @@ mod tests {
 
     #[test]
     fn round_trips_and_ignores_junk() {
-        let s = Settings { vim: true, pretty_powers: false, appearance: ThemePreference::Dark, accent: Some("purple".into()), zoom: 1.25 };
+        let s = Settings { vim: true, pretty_powers: false, appearance: ThemePreference::Dark, accent: Some("purple".into()), zoom: 1.25, reduce_motion: true };
         assert_eq!(Settings::parse(&s.to_json()), s);
         assert_eq!(Settings::parse(r#"{"zoom": 9}"#).zoom, ZOOM_RANGE.1);
         assert_eq!(Settings::parse(r#"{"zoom": "big"}"#).zoom, 1.0);
