@@ -4,6 +4,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 
 ## 0.8.0 (unreleased)
 
+- `dsolve` solves Euler-Cauchy equations with a forcing term, and `y'' + y = tan(x)` (the integrator now reads `sin(x)*tan(x)` as `sin(x)**2/cos(x)`).
 - On a Mac the accent colour can follow the system's (the first swatch in Settings; read when MathCraft starts).
 - Recent files that no longer exist stay on the start page, dimmed, with a Remove button.
 - `integrate` handles powers of `tan`, `1/cos**n` and `1/sin**n`, and products such as `sin(x)**2/cos(x)`, with short results (reduction formulas) instead of long half-angle forms or no answer.
