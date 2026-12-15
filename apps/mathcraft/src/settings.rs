@@ -19,11 +19,13 @@ pub struct Settings {
     pub zoom: f32,
     /// No sliding or fading: panels and hover changes switch at once.
     pub reduce_motion: bool,
+    /// The tip of the day on the start page is switched off.
+    pub hide_tips: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { vim: false, pretty_powers: true, appearance: ThemePreference::System, accent: None, zoom: 1.0, reduce_motion: false }
+        Settings { vim: false, pretty_powers: true, appearance: ThemePreference::System, accent: None, zoom: 1.0, reduce_motion: false, hide_tips: false }
     }
 }
 
@@ -59,6 +61,9 @@ impl Settings {
         if let Some(Value::Bool(v)) = m.get("reduce_motion") {
             s.reduce_motion = *v;
         }
+        if let Some(Value::Bool(v)) = m.get("hide_tips") {
+            s.hide_tips = *v;
+        }
         s.accent = m.get("accent").and_then(Value::as_str).filter(|a| accent_colors(a).is_some()).map(str::to_owned);
         if let Some(z) = m.get("zoom").and_then(Value::as_f64).filter(|z| z.is_finite()) {
             s.zoom = (z as f32).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
@@ -76,6 +81,9 @@ impl Settings {
         m.insert("vim".into(), json!(self.vim));
         m.insert("pretty_powers".into(), json!(self.pretty_powers));
         m.insert("appearance".into(), json!(appearance));
+        if self.hide_tips {
+            m.insert("hide_tips".into(), json!(true));
+        }
         if self.reduce_motion {
             m.insert("reduce_motion".into(), json!(true));
         }
@@ -157,7 +165,7 @@ mod tests {
 
     #[test]
     fn round_trips_and_ignores_junk() {
-        let s = Settings { vim: true, pretty_powers: false, appearance: ThemePreference::Dark, accent: Some("purple".into()), zoom: 1.25, reduce_motion: true };
+        let s = Settings { vim: true, pretty_powers: false, appearance: ThemePreference::Dark, accent: Some("purple".into()), zoom: 1.25, reduce_motion: true, hide_tips: true };
         assert_eq!(Settings::parse(&s.to_json()), s);
         assert_eq!(Settings::parse(r#"{"zoom": 9}"#).zoom, ZOOM_RANGE.1);
         assert_eq!(Settings::parse(r#"{"zoom": "big"}"#).zoom, 1.0);
