@@ -115,7 +115,7 @@ pub fn dsolve(eq: &Expr, f: &Expr) -> MathResult<Vec<Expr>> {
         } else if let Some(v) = euler_cauchy(&a, &g, x)? {
             v
         } else {
-            return unsupported("linear equations of order above one need constant coefficients (or the form a*x**2*y'' + b*x*y' + c*y = 0)");
+            return unsupported("linear equations of order above one need constant coefficients (or the form a*x**2*y'' + b*x*y' + c*y = f(x))");
         }
     } else if order == 1 {
         first_order_nonlinear(&lifted, x)?
@@ -125,15 +125,12 @@ pub fn dsolve(eq: &Expr, f: &Expr) -> MathResult<Vec<Expr>> {
     Ok(rhs_list.into_iter().map(|r| Expr::eq(f.clone(), r)).collect())
 }
 
-/// The Euler-Cauchy equation `a*x**2*y'' + b*x*y' + c*y = 0` with constants `a, b, c`: `y = x**r` where
+/// The Euler-Cauchy equation `a*x**2*y'' + b*x*y' + c*y = f(x)` (a forcing term goes through variation of parameters) with constants `a, b, c`: `y = x**r` where
 /// `r**2 + ((b - a)/a)*r + c/a = 0`. Two real roots give `C1*x**r1 + C2*x**r2`, a double root `x**r*(C1 + C2*log(x))`, and
 /// complex roots `al +- i*be` give `x**al*(C1*cos(be*log(x)) + C2*sin(be*log(x)))` (valid for x > 0; for x < 0 take log|x|).
 /// Boyce and DiPrima, Elementary Differential Equations, 9th ed., section 5.5.
 fn euler_cauchy(a: &[Expr], g: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>> {
     let [c0, c1, c2] = a else { return Ok(None) };
-    if !g.is_zero() && !is_zero_expr(g)? {
-        return Ok(None);
-    }
     let lead = simplify(&c2.div(&Expr::pow(x, &Expr::int(2))))?;
     let mid = simplify(&c1.div(x))?;
     if lead.contains(x) || mid.contains(x) || c0.contains(x) || is_zero_expr(&lead)? {
@@ -141,27 +138,83 @@ fn euler_cauchy(a: &[Expr], g: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>>
     }
     let p = simplify(&Expr::add(vec![mid, lead.neg()]).div(&lead))?;
     let q = simplify(&c0.div(&lead))?;
-    let disc = simplify(&Expr::add(vec![Expr::pow(&p, &Expr::int(2)), Expr::mul(vec![Expr::int(-4), q])]))?;
+    let disc = simplify(&Expr::add(vec![Expr::pow(&p, &Expr::int(2)), Expr::mul(vec![Expr::int(-4), q.clone()])]))?;
     let Ok(d) = eval_f64(&disc, &|_| None) else { return Ok(None) };
     let Some(half) = Expr::rational(1, 2) else { return Ok(None) };
     let centre = simplify(&Expr::mul(vec![p.neg(), half.clone()]))?;
     let (c1s, c2s) = (constant(1), constant(2));
     let log_x = Expr::call("log", vec![x.clone()]);
-    let sol = if d.abs() < 1e-12 {
-        Expr::mul(vec![Expr::pow(x, &centre), Expr::add(vec![c1s, Expr::mul(vec![c2s, log_x])])])
+    let basis = if d.abs() < 1e-12 {
+        let p = Expr::pow(x, &centre);
+        [p.clone(), Expr::mul(vec![p, log_x.clone()])]
     } else if d > 0.0 {
-        let w = simplify(&Expr::mul(vec![Expr::pow(&disc, &half), half]))?;
-        let (r1, r2) = (simplify(&Expr::add(vec![centre.clone(), w.clone()]))?, simplify(&Expr::add(vec![centre, w.neg()]))?);
-        Expr::add(vec![Expr::mul(vec![c1s, Expr::pow(x, &r1)]), Expr::mul(vec![c2s, Expr::pow(x, &r2)])])
+        let w = simplify(&Expr::mul(vec![Expr::pow(&disc, &half), half.clone()]))?;
+        let (r1, r2) = (simplify(&Expr::add(vec![centre.clone(), w.clone()]))?, simplify(&Expr::add(vec![centre.clone(), w.neg()]))?);
+        [Expr::pow(x, &r1), Expr::pow(x, &r2)]
     } else {
-        let be = simplify(&Expr::mul(vec![Expr::pow(&disc.neg(), &half), half]))?;
-        let angle = Expr::mul(vec![be, log_x]);
-        Expr::mul(vec![
-            Expr::pow(x, &centre),
-            Expr::add(vec![Expr::mul(vec![c1s, Expr::call("cos", vec![angle.clone()])]), Expr::mul(vec![c2s, Expr::call("sin", vec![angle])])]),
-        ])
+        let be = simplify(&Expr::mul(vec![Expr::pow(&disc.neg(), &half), half.clone()]))?;
+        let angle = Expr::mul(vec![be, log_x.clone()]);
+        let p = Expr::pow(x, &centre);
+        [Expr::mul(vec![p.clone(), Expr::call("cos", vec![angle.clone()])]), Expr::mul(vec![p, Expr::call("sin", vec![angle])])]
     };
-    Ok(Some(vec![sol]))
+    let [y1, y2] = &basis;
+    let mut terms = if d > 1e-12 {
+        vec![Expr::mul(vec![c1s, y1.clone()]), Expr::mul(vec![c2s, y2.clone()])]
+    } else {
+        // a double root or a complex pair: x**r is common to both, so it is written once
+        let common = Expr::pow(x, &centre);
+        let (u1, u2) = if d.abs() < 1e-12 {
+            (Expr::one(), log_x)
+        } else {
+            let be = simplify(&Expr::mul(vec![Expr::pow(&disc.neg(), &half), half]))?;
+            let angle = Expr::mul(vec![be, log_x]);
+            (Expr::call("cos", vec![angle.clone()]), Expr::call("sin", vec![angle]))
+        };
+        vec![Expr::mul(vec![common, Expr::add(vec![Expr::mul(vec![c1s, u1]), Expr::mul(vec![c2s, u2])])])]
+    };
+    if !g.is_zero() && !is_zero_expr(g)? {
+        let yp = match power_forcing(&lead, &p, &q, g, x)? {
+            Some(y) => y,
+            None => particular(a, g, &basis, x)?,
+        };
+        terms.push(simplify(&expand(&yp)?)?);
+    }
+    Ok(Some(vec![Expr::add(terms)]))
+}
+
+/// A particular solution when the forcing is a sum of powers `c*x**s`: each gives `c*x**s / (lead*(s**2 + p*s + q))`.
+/// `None` when a term is anything else or `s` is a root of the indicial polynomial (variation of parameters takes over).
+fn power_forcing(lead: &Expr, p: &Expr, q: &Expr, g: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
+    let forcing = expand(&g.neg())?;
+    let mut out = Vec::new();
+    let addends = match forcing.kind() {
+        Kind::Add(ts) => ts.clone(),
+        _ => vec![forcing.clone()],
+    };
+    for t in &addends {
+        let factors = match t.kind() {
+            Kind::Mul(fs) => fs.clone(),
+            _ => vec![t.clone()],
+        };
+        let mut s = Expr::zero();
+        for f in &factors {
+            if !f.contains(x) {
+                continue;
+            }
+            let k = match f.kind() {
+                _ if f == x => Expr::one(),
+                Kind::Pow(b, k) if b == x && k.is_num() => k.clone(),
+                _ => return Ok(None),
+            };
+            s = Expr::add(vec![s, k]);
+        }
+        let indicial = simplify(&Expr::add(vec![Expr::pow(&s, &Expr::int(2)), Expr::mul(vec![p.clone(), s.clone()]), q.clone()]))?;
+        if is_zero_expr(&indicial)? {
+            return Ok(None);
+        }
+        out.push(t.div(&Expr::mul(vec![lead.clone(), indicial])));
+    }
+    Ok(Some(Expr::add(out)))
 }
 
 /// `a1 y' + a0 y + g = 0` through the integrating factor `exp(int a0/a1)`.
