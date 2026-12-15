@@ -46,6 +46,7 @@ impl App {
             item("Accent colour", "Blue (default)", String::new(), Cmd::Accent(None)),
             item("Settings", &format!("Powers as superscripts in cells ({})", on(self.pretty)), String::new(), Cmd::TogglePretty),
             item("Settings", &format!("Vim keys ({})", on(self.vim)), String::new(), Cmd::ToggleVim),
+            item("Settings", &format!("Tip of the day on the start page ({})", on(!self.hide_tips)), String::new(), Cmd::ToggleTips),
             item("Settings", &format!("Reduce motion ({})", on(self.reduce_motion)), String::new(), Cmd::ToggleMotion),
             item("Settings", &format!("Strict names ({})", on(self.cur.nb.strict)), String::new(), Cmd::ToggleStrict),
             item("Cell", "Add a code cell", String::new(), Cmd::AddCell(CellKind::Code)),
@@ -135,6 +136,11 @@ impl App {
             Cmd::Theme(t) => ctx.set_theme(t),
             Cmd::ToggleVim => self.vim = !self.vim,
             Cmd::TogglePretty => self.pretty = !self.pretty,
+            Cmd::ToggleTips => self.hide_tips = !self.hide_tips,
+            Cmd::TipStep(step) => {
+                let n = start::tips(ctx).len().max(1) as isize;
+                self.tip = (self.tip as isize + step).rem_euclid(n) as usize;
+            }
             Cmd::ToggleMotion => {
                 self.reduce_motion = !self.reduce_motion;
                 set_motion(ctx, self.reduce_motion);
