@@ -125,42 +125,8 @@ impl App {
             if ui.button("Commands").on_hover_text("Search every command (⌘P)").clicked() {
                 self.palette.show();
             }
-            if self.native_menu.is_none() {
-                ui.menu_button("Settings", |ui| {
-                    menu_section(ui, theme, &format!("Appearance (now {})", theme.name));
-                    let mut pref = ctx.options(|o| o.theme_preference);
-                    for (v, label) in [(ThemePreference::System, "Match system"), (ThemePreference::Light, "Light"), (ThemePreference::Dark, "Dark")] {
-                        if choice(ui, theme, label, pref == v) {
-                            pref = v;
-                        }
-                    }
-                    ctx.set_theme(pref);
-                    menu_section(ui, theme, "Accent");
-                    if let Some(name) = accent_row(ui, theme, self.accent.as_deref()) {
-                        self.accent = (name != "blue").then(|| name.to_owned());
-                        self.rebuild_themes();
-                    }
-                    ui.separator();
-                    menu_section(ui, theme, "When a cell runs");
-                    for (m, label) in [(RunMode::Auto, "Also run the cells that depend on it"), (RunMode::Lazy, "Only mark dependent cells as stale")] {
-                        if choice(ui, theme, label, self.cur.nb.mode == m) {
-                            self.cur.nb.mode = m;
-                        }
-                    }
-                    ui.separator();
-                    menu_section(ui, theme, "Names");
-                    if choice(ui, theme, "Strict: declare symbols with symbols()", self.cur.nb.strict) {
-                        self.cur.nb.strict = !self.cur.nb.strict;
-                    }
-                    ui.separator();
-                    menu_section(ui, theme, "Editing");
-                    if choice(ui, theme, "Vim keys", self.vim) {
-                        self.vim = !self.vim;
-                    }
-                    if choice(ui, theme, "Show powers as superscripts in cells", self.pretty) {
-                        self.pretty = !self.pretty;
-                    }
-                });
+            if ui.button("Settings").on_hover_text(format!("Open the settings ({})", self.keys.text(&ctx, Bind::Settings))).clicked() {
+                self.open_settings();
             }
             if ui.button("Functions").on_hover_text("List every function (F1)").clicked() {
                 self.show_help = !self.show_help;
@@ -372,61 +338,6 @@ impl App {
             self.insert_code(&what, ctx);
         }
         self.show_symbols = open;
-    }
-
-    /// The list of keyboard shortcuts, and how to change them.
-    pub(crate) fn keys_window(&mut self, ctx: &egui::Context, theme: &Theme) {
-        if !self.show_keys {
-            return;
-        }
-        let mut open = true;
-        let file = self.config.as_ref().map(|d| d.join("keys.json"));
-        let mut create = false;
-        egui::Window::new("Keyboard shortcuts")
-            .title_bar(false)
-            .default_rect(egui::Rect::from_min_size(ctx.content_rect().center_top() + vec2(-250.0, 64.0), vec2(500.0, 520.0)))
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Keyboard shortcuts").font(egui::FontId::new(theme::TEXT_TITLE, fonts::strong_family())).color(theme.text));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::button(ui, theme, Icon::Close, "Close").clicked() {
-                            open = false;
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-                egui::Grid::new("key-list").num_columns(2).spacing([18.0, 7.0]).show(ui, |ui| {
-                    for bind in keymap::ALL {
-                        ui.label(RichText::new(bind.label()).size(theme::TEXT_UI).color(theme.text_dim));
-                        widgets::keycap(ui, theme, &self.keys.text(ctx, bind));
-                        ui.end_row();
-                    }
-                });
-                ui.add_space(10.0);
-                ui.separator();
-                ui.label(
-                    RichText::new("To change a key, edit keys.json in the settings folder and restart. Use names such as Cmd+Shift+K.")
-                        .size(theme::TEXT_CAPTION)
-                        .color(theme.text_faint),
-                );
-                if let Some(f) = &file {
-                    ui.label(RichText::new(f.display().to_string()).size(theme::TEXT_CAPTION).color(theme.text_faint));
-                    if !f.exists() && ui.button("Create it with the current keys").clicked() {
-                        create = true;
-                    }
-                }
-                for note in &self.keys.notes {
-                    ui.label(RichText::new(note).size(theme::TEXT_CAPTION).color(theme.warn));
-                }
-            });
-        if create && let Some(f) = file {
-            self.status = match std::fs::create_dir_all(f.parent().unwrap_or(&f)).and_then(|()| std::fs::write(&f, self.keys.template())) {
-                Ok(()) => format!("Wrote {}", f.display()),
-                Err(e) => format!("Could not write {}: {e}", f.display()),
-            };
-        }
-        self.show_keys = open;
     }
 
     pub(crate) fn status_bar(&self, ui: &mut egui::Ui, theme: &Theme) {
