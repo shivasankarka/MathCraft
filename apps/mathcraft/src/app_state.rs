@@ -285,6 +285,8 @@ impl App {
             find: None,
             changes: None,
             show_actions: true,
+            focus_mode: false,
+            focus_hint_until: 0.0,
             help_filter: String::new(),
             status,
             last_title: String::new(),
