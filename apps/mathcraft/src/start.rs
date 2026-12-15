@@ -9,10 +9,18 @@ use std::path::PathBuf;
 
 /// What the page needs to know, gathered by the app each frame.
 pub struct StartInfo {
-    /// File name, folder, path: the most recent first, only files that still exist.
-    pub recent: Vec<(String, String, PathBuf)>,
+    /// Files opened before, the most recent first, including ones that are no longer there.
+    pub recent: Vec<Recent>,
     /// The tip to show, with its position (1-based) and the number of tips; `None` when tips are switched off.
     pub tip: Option<(String, usize, usize)>,
+}
+
+/// One row of the recent list.
+pub struct Recent {
+    pub name: String,
+    pub folder: String,
+    pub path: PathBuf,
+    pub missing: bool,
 }
 
 /// How many recent files the page lists.
@@ -62,6 +70,21 @@ fn link_row(ui: &mut egui::Ui, theme: &Theme, title: &str, detail: &str) -> bool
         ui.painter().with_clip_rect(room).galley(egui::pos2(after, mid - g.size().y / 2.0), g, theme.text_faint);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// A recent file that is no longer where it was: dimmed, with a way to take it off the list. True when that is clicked.
+fn missing_row(ui: &mut egui::Ui, theme: &Theme, file: &Recent) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), theme::ROW), Sense::hover());
+    let mid = rect.center().y;
+    let button = egui::Rect::from_min_max(egui::pos2(rect.right() - 72.0, rect.top()), rect.right_bottom());
+    let font = |size: f32| egui::FontId::new(size, egui::FontFamily::Proportional);
+    let title = ui.painter().layout_no_wrap(file.name.clone(), font(theme::TEXT_UI), theme.text_faint);
+    let after = rect.left() + 8.0 + title.size().x + 12.0;
+    ui.painter().galley(egui::pos2(rect.left() + 8.0, mid - title.size().y / 2.0), title, theme.text_faint);
+    let room = egui::Rect::from_min_max(egui::pos2(after, rect.top()), egui::pos2(button.left() - 6.0, rect.bottom()));
+    let detail = ui.painter().layout_no_wrap(format!("not found in {}", file.folder), font(theme::TEXT_SMALL), theme.text_faint);
+    ui.painter().with_clip_rect(room).galley(egui::pos2(after, mid - detail.size().y / 2.0), detail, theme.text_faint);
+    ui.put(button, egui::Button::new(RichText::new("Remove").size(theme::TEXT_SMALL).color(theme.text_dim)).small()).clicked()
 }
 
 fn heading(ui: &mut egui::Ui, theme: &Theme, text: &str) {
@@ -125,9 +148,13 @@ pub fn start_page(ui: &mut egui::Ui, theme: &Theme, info: &StartInfo) -> Option<
             });
             if !info.recent.is_empty() {
                 heading(ui, theme, "Recent");
-                for (name, folder, path) in info.recent.iter().take(RECENT_SHOWN) {
-                    if link_row(ui, theme, name, folder) {
-                        chosen = Some(Cmd::File(path.clone()));
+                for file in info.recent.iter().take(RECENT_SHOWN) {
+                    if file.missing {
+                        if missing_row(ui, theme, file) {
+                            chosen = Some(Cmd::ForgetRecent(file.path.clone()));
+                        }
+                    } else if link_row(ui, theme, &file.name, &file.folder) {
+                        chosen = Some(Cmd::File(file.path.clone()));
                     }
                 }
             }
