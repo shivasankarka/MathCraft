@@ -3,6 +3,7 @@
 use crate::expand::expand;
 use crate::poly::factor;
 use crate::util::{guard, split_fraction};
+use mathcraft_core::numeric::eval_f64;
 use mathcraft_core::{Expr, Kind, MathResult, Num};
 
 const MAX_SIZE: usize = 3000;
@@ -12,7 +13,7 @@ pub fn simplify(e: &Expr) -> MathResult<Expr> {
     if e.size() > MAX_SIZE {
         return Ok(e.clone());
     }
-    let inner = gamma_ratio(&pull_squares(&e.map_children(simplify)?)?)?;
+    let inner = denest_sqrt(&gamma_ratio(&pull_squares(&e.map_children(simplify)?)?)?)?;
     let expanded = expand(&inner)?;
     let mut candidates = vec![inner.clone(), expanded.clone(), trig(&inner)?, trig(&expanded)?, factor(&inner)?, factor(&expanded)?, reduce_trig(&expanded)?];
     if has_complex_exp(&expanded) {
@@ -512,4 +513,57 @@ fn prime_parts(p: i64, q: i64) -> Option<Vec<(i64, i64)>> {
     factor(p, 1, &mut v)?;
     factor(q, -1, &mut v)?;
     Some(v)
+}
+
+/// `sqrt(a + b*sqrt(c))` for rational `a > 0`, `b` and `c > 0` when `d = sqrt(a**2 - b**2*c)` is rational:
+/// `sqrt((a + d)/2) + sign(b)*sqrt((a - d)/2)`. Squaring the right side gives `a + sign(b)*sqrt(a**2 - d**2)`, which is
+/// `a + b*sqrt(c)` because `a**2 - d**2 = b**2*c`. `sqrt(3 + 2*sqrt(2))` is `1 + sqrt(2)`; with no rational `d` the
+/// root stays nested.
+fn denest_sqrt(e: &Expr) -> MathResult<Expr> {
+    guard(e)?;
+    let e = e.map_children(denest_sqrt)?;
+    let Kind::Pow(base, k) = e.kind() else { return Ok(e) };
+    let Kind::Add(terms) = base.kind() else { return Ok(e) };
+    if *k != Expr::half() || terms.len() != 2 {
+        return Ok(e);
+    }
+    let (mut a, mut b, mut c) = (None, None, None);
+    for t in terms {
+        if let Some(n) = t.as_num() {
+            a = Some(Expr::num(n.clone()));
+        } else {
+            let (coeff, body) = t.split_coeff();
+            if let Kind::Pow(inner, e2) = body.kind()
+                && *e2 == Expr::half()
+                && inner.as_num().is_some()
+            {
+                b = Some(Expr::num(coeff));
+                c = Some(inner.clone());
+            }
+        }
+    }
+    let (Some(a), Some(b), Some(c)) = (a, b, c) else { return Ok(e) };
+    let positive = |x: &Expr| eval_f64(x, &|_| None).is_ok_and(|v| v > 0.0);
+    if !positive(&a) || !positive(&c) {
+        return Ok(e);
+    }
+    let d2 = expand(&Expr::add(vec![Expr::pow(&a, &Expr::int(2)), Expr::mul(vec![Expr::pow(&b, &Expr::int(2)), c.neg()])]))?;
+    let Some(d) = rational_sqrt(&d2) else { return Ok(e) };
+    let Some(half) = Expr::rational(1, 2) else { return Ok(e) };
+    let plus = Expr::mul(vec![half.clone(), Expr::add(vec![a.clone(), d.clone()])]);
+    let minus = Expr::mul(vec![half, Expr::add(vec![a, d.neg()])]);
+    let sign = if eval_f64(&b, &|_| None).is_ok_and(|v| v < 0.0) { -1 } else { 1 };
+    let result = Expr::add(vec![Expr::pow(&plus, &Expr::half()), Expr::mul(vec![Expr::int(sign), Expr::pow(&minus, &Expr::half())])]);
+    Ok(result)
+}
+
+/// The exact square root of a non-negative rational number, when it is rational.
+fn rational_sqrt(e: &Expr) -> Option<Expr> {
+    let (p, q) = e.as_num()?.parts()?;
+    let (p, q) = (i64::try_from(&p).ok()?, i64::try_from(&q).ok()?);
+    let root = |n: i64| -> Option<i64> {
+        let r = (n as f64).sqrt().round() as i64;
+        (n >= 0 && r.checked_mul(r)? == n).then_some(r)
+    };
+    Expr::rational(root(p)?, root(q)?)
 }
