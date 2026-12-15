@@ -1102,8 +1102,9 @@ fn symbolic_poles(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Assumptions) -> 
                 if !inside.contains(&r) {
                     inside.push(r);
                 }
-            } else if !outside && parameter {
-                let hint = crate::assume::undeclared(&[&r], x, asm).unwrap_or_else(|| "give the parameter a value".to_string());
+            } else if !outside && (parameter || !ends_known) {
+                // a pole at a fixed place, but an end that is a symbol: where the pole lies depends on that symbol too
+                let hint = crate::assume::undeclared(&[&r, a, b], x, asm).unwrap_or_else(|| "give the parameter a value".to_string());
                 return Err(MathError::unsupported(format!("whether the pole at {x} = {r} lies inside the interval is not known; {hint}")));
             }
         }
