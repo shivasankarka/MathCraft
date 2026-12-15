@@ -501,6 +501,8 @@ fn substitute(f: &Expr, x: &Expr) -> MathResult<Option<Vec<Expr>>> {
         if replaced.contains(x) {
             continue;
         }
+        // exp(x) - 2*exp(-x) - 1 becomes u - 2/u - 1: clear the denominator (u = exp(..) is never 0, and the caller checks)
+        let replaced = if to_poly(&replaced, &u)?.is_none() && replaced.contains(&u) { together(&replaced)?.0 } else { replaced };
         if !to_poly(&replaced, &u)?.is_some_and(|c| c.len() > 2) {
             continue;
         }
