@@ -111,8 +111,34 @@ pub fn accent_colors(spec: &str) -> Option<(Color32, Color32)> {
     if let Some(c) = parse_hex(spec) {
         return Some((c, c));
     }
+    let spec = if spec == SYSTEM_ACCENT && cfg!(target_os = "macos") { system_accent() } else { spec };
     let (_, d, l) = ACCENTS.iter().find(|(n, ..)| *n == spec)?;
     Some((Color32::from_rgb(d[0], d[1], d[2]), Color32::from_rgb(l[0], l[1], l[2])))
+}
+
+/// The accent that follows the system's own choice (macOS only).
+pub const SYSTEM_ACCENT: &str = "system";
+
+/// The preset nearest to the macOS accent colour. The `AppleAccentColor` values are from memory (unverified): -1
+/// graphite, 0 red, 1 orange, 2 yellow, 3 green, 4 blue, 5 purple, 6 pink, and no value at all for the default blue.
+/// Red and yellow have no preset of their own and take the nearest one. Read once, when first needed.
+fn system_accent() -> &'static str {
+    // read once per run: the settings page asks every frame
+    static READ: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    READ.get_or_init(read_system_accent)
+}
+
+fn read_system_accent() -> &'static str {
+    let out = std::process::Command::new("defaults").args(["read", "-g", "AppleAccentColor"]).output().ok();
+    let value = out.as_ref().and_then(|o| std::str::from_utf8(&o.stdout).ok()).map(str::trim).and_then(|t| t.parse::<i32>().ok());
+    match value {
+        Some(-1) => "graphite",
+        Some(0 | 6) => "pink",
+        Some(1 | 2) => "orange",
+        Some(3) => "green",
+        Some(5) => "purple",
+        _ => "blue",
+    }
 }
 
 pub fn parse_hex(s: &str) -> Option<Color32> {
