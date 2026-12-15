@@ -13,6 +13,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 - `summation` of `P(k)*binomial(n, k)*x**k` from 0 to `n` through the binomial theorem: `k*binomial(n,k)` is `n*2**(n - 1)`, `binomial(n,k)*x**k` is `(x + 1)**n`. Checked against adding the terms for several n.
 - `solve` handles equations that are polynomial in `exp(x)` (or `sin(x)`, and so on) after clearing a denominator, such as `exp(x) - 2*exp(-x) - 1`.
 - Logarithms of whole and fractional numbers combine through the primes in `simplify`, in refined results and in definite integrals: `integrate(tan(x), (x, 0, pi/4))` is `log(2)/2` (it was `-(log(1/2) + log(2)/2)`), and `log(1/2)` is `-log(2)`.
+- `solve` handles powers of whole-number bases that are powers of one another: `2**x + 4**x - 6`, `4**x - 2**(x + 1) - 3`, `9**x - 4*3**x + 3` (a polynomial in `2**x` or `3**x`). Complex roots such as `(log(3) + I*pi)/log(2)` are listed, as for `exp`.
 
 ## 0.7.0 (2026-12-16)
 
