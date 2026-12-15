@@ -148,6 +148,8 @@ enum Cmd {
     Accent(Option<&'static str>),
     /// An accent typed as `#rrggbb`.
     CustomAccent(String),
+    /// Take a file off the recent list.
+    ForgetRecent(PathBuf),
     ReloadTheme,
     ToggleStrict,
     AddCell(CellKind),
