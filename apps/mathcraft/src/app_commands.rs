@@ -8,7 +8,13 @@ impl App {
         let key = |m: Modifiers, k: Key| Self::shortcut(ctx, m, k);
         let item = |group: &'static str, title: &str, detail: String, cmd: Cmd| Item { title: title.to_owned(), detail, group, payload: cmd };
         let on = |b: bool| if b { "on" } else { "off" };
-        let mut v = vec![
+        let mut v = Vec::new();
+        // a colour typed into the palette can be taken as the accent
+        let typed = self.palette.query.trim();
+        if settings::parse_hex(typed).is_some() {
+            v.push(item("Accent colour", &format!("Use {typed} as the accent"), String::new(), Cmd::CustomAccent(typed.to_lowercase())));
+        }
+        v.extend([
             item("File", "New notebook", key(Modifiers::COMMAND, Key::N), Cmd::New),
             item("File", "Open file…", key(Modifiers::COMMAND, Key::O), Cmd::Open),
             item("File", "Open folder…", String::new(), Cmd::OpenFolder),
@@ -42,7 +48,7 @@ impl App {
             item("Settings", &format!("Strict names ({})", on(self.cur.nb.strict)), String::new(), Cmd::ToggleStrict),
             item("Cell", "Add a code cell", String::new(), Cmd::AddCell(CellKind::Code)),
             item("Cell", "Add a text cell", String::new(), Cmd::AddCell(CellKind::Markdown)),
-        ];
+        ]);
         for (name, ..) in settings::ACCENTS.iter().skip(1) {
             v.push(item("Accent colour", &format!("Accent: {name}"), String::new(), Cmd::Accent(Some(name))));
         }
@@ -111,6 +117,10 @@ impl App {
             Cmd::TogglePretty => self.pretty = !self.pretty,
             Cmd::Accent(name) => {
                 self.accent = name.map(str::to_owned);
+                self.rebuild_themes();
+            }
+            Cmd::CustomAccent(hex) => {
+                self.accent = Some(hex);
                 self.rebuild_themes();
             }
             Cmd::ReloadTheme => {
