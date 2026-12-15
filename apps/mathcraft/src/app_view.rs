@@ -122,6 +122,7 @@ impl App {
                 std::iter::once(&self.cur).chain(&self.others).filter_map(|d| d.path.clone().map(|p| (p, d.dirty, d.id == self.cur.id))).collect();
             let open_files: Vec<OpenFile<'_>> = open.iter().map(|(p, dirty, active)| OpenFile { path: p, dirty: *dirty, active: *active }).collect();
             // the sidebar slides in and out (instantly when motion is reduced); focus mode folds it without forgetting the choice
+            let take_focus = std::mem::take(&mut self.sidebar_focus);
             let mut expanded = self.show_sidebar && !focus;
             let side = egui::Panel::left("sidebar")
                 .resizable(true)
@@ -130,7 +131,16 @@ impl App {
                 .size_range(160.0..=420.0)
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin::symmetric(4, 0)))
-                .show_collapsible(root, &mut expanded, |ui| sidebar::sidebar(ui, &theme, &folder, &tree, &mut self.collapsed, &open_files, self.git.as_ref()));
+                .show_collapsible(root, &mut expanded, |ui| {
+                    sidebar::sidebar(
+                        ui,
+                        &theme,
+                        &folder,
+                        &tree,
+                        &mut self.collapsed,
+                        sidebar::Context { open: &open_files, git: self.git.as_ref(), take_focus },
+                    )
+                });
             if !focus {
                 self.show_sidebar = expanded;
             }
@@ -247,6 +257,7 @@ impl App {
         }
         self.help_window(ctx, &theme);
         self.symbols_window(ctx, &theme);
+        self.keys_window(ctx, &theme);
         self.changes_window(ctx, &theme);
         self.find_window(ctx, &theme);
         if self.palette.open {
