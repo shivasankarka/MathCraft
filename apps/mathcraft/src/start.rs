@@ -66,7 +66,12 @@ fn link_row(ui: &mut egui::Ui, theme: &Theme, title: &str, detail: &str) -> bool
 
 fn heading(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.add_space(14.0);
-    ui.label(RichText::new(text.to_uppercase()).size(theme::TEXT_CAPTION).font(egui::FontId::new(theme::TEXT_CAPTION, fonts::strong_family())).color(theme.text_faint));
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .size(theme::TEXT_CAPTION)
+            .font(egui::FontId::new(theme::TEXT_CAPTION, fonts::strong_family()))
+            .color(theme.text_faint),
+    );
     ui.add_space(2.0);
 }
 
@@ -82,11 +87,9 @@ pub fn start_page(ui: &mut egui::Ui, theme: &Theme, info: &StartInfo) -> Option<
             ui.label(RichText::new("Type an expression in the cell above, such as integrate(x*sin(x), x), and run it.").size(13.5).color(theme.text_dim));
             if let Some((text, at, of)) = &info.tip {
                 ui.add_space(6.0);
-                egui::Frame::new()
-                    .fill(theme.tint(theme.accent))
-                    .corner_radius(theme::RADIUS_LARGE)
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
+                egui::Frame::new().fill(theme.tint(theme.accent)).corner_radius(theme::RADIUS_LARGE).inner_margin(egui::Margin::symmetric(12, 8)).show(
+                    ui,
+                    |ui| {
                         ui.set_max_width(520.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new("Tip").font(egui::FontId::new(theme::TEXT_UI, fonts::strong_family())).color(theme.accent));
@@ -105,7 +108,8 @@ pub fn start_page(ui: &mut egui::Ui, theme: &Theme, info: &StartInfo) -> Option<
                                 chosen = Some(Cmd::ToggleTips);
                             }
                         });
-                    });
+                    },
+                );
             }
             heading(ui, theme, "Start");
             ui.horizontal(|ui| {
@@ -135,7 +139,12 @@ pub fn start_page(ui: &mut egui::Ui, theme: &Theme, info: &StartInfo) -> Option<
             }
             heading(ui, theme, "Keys");
             egui::Grid::new("empty-keys").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                for (keys, what) in [("⇧↵", "Run the cell and move to the next one"), ("⌘↵", "Run the cell and stay"), ("⇧⌘↵", "Run every cell"), ("F1", "Browse all functions")] {
+                for (keys, what) in [
+                    ("⇧↵", "Run the cell and move to the next one"),
+                    ("⌘↵", "Run the cell and stay"),
+                    ("⇧⌘↵", "Run every cell"),
+                    ("F1", "Browse all functions"),
+                ] {
                     widgets::keycap(ui, theme, keys);
                     ui.label(RichText::new(what).size(13.0).color(theme.text_dim));
                     ui.end_row();
