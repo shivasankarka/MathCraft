@@ -13,6 +13,8 @@ pub struct Item<T> {
     /// Group label shown in front of the title in search results (`File`, `View`, ...).
     pub group: &'static str,
     pub payload: T,
+    /// Why the command cannot be used right now. The row stays in the list, dimmed, with this in place of the shortcut.
+    pub unavailable: Option<String>,
 }
 
 #[derive(Default)]
@@ -126,7 +128,7 @@ pub fn show<T>(ctx: &egui::Context, theme: &Theme, state: &mut PaletteState, ite
     }
     let mut chosen = None;
     if enter {
-        chosen = hits.get(state.selected).copied();
+        chosen = hits.get(state.selected).copied().filter(|i| items.get(*i).is_some_and(|it| it.unavailable.is_none()));
     }
     let width = 600.0_f32.min(ctx.content_rect().width() - 32.0);
     egui::Area::new(egui::Id::unique("palette")).anchor(Align2::CENTER_TOP, vec2(0.0, 64.0)).order(egui::Order::Foreground).show(ctx, |ui| {
@@ -201,15 +203,25 @@ pub fn show<T>(ctx: &egui::Context, theme: &Theme, state: &mut PaletteState, ite
                         );
                         x += group_w + 14.0;
                     }
-                    let keys_w = if item.detail.is_empty() { 0.0 } else { icons::keycaps(p, theme, egui::pos2(rect.right() - 8.0, mid), &item.detail) + 16.0 };
-                    let title = title_job(theme, &item.title, &matched_title(&state.query, item), selected);
+                    let keys_w = if let Some(why) = &item.unavailable {
+                        // dimmed rows say why instead of showing a shortcut
+                        let g = p.layout_no_wrap(why.clone(), egui::FontId::new(theme::TEXT_CAPTION, egui::FontFamily::Proportional), theme.text_faint);
+                        let w = g.size().x;
+                        p.galley(egui::pos2(rect.right() - 10.0 - w, mid - g.size().y / 2.0), g, theme.text_faint);
+                        w + 18.0
+                    } else if item.detail.is_empty() {
+                        0.0
+                    } else {
+                        icons::keycaps(p, theme, egui::pos2(rect.right() - 8.0, mid), &item.detail) + 16.0
+                    };
+                    let title = title_job(theme, &item.title, &matched_title(&state.query, item), selected, item.unavailable.is_some());
                     let galley = ui.fonts_mut(|f| f.layout_job(title));
                     let room = egui::Rect::from_min_max(egui::pos2(x, rect.top()), egui::pos2(rect.right() - 8.0 - keys_w, rect.bottom()));
                     ui.painter().with_clip_rect(room.intersect(ui.clip_rect())).galley(egui::pos2(x, mid - galley.size().y / 2.0), galley, theme.text);
                     if resp.hovered() && ctx.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
                         state.selected = row;
                     }
-                    if resp.clicked() {
+                    if resp.clicked() && item.unavailable.is_none() {
                         chosen = Some(idx);
                     }
                 }
@@ -246,13 +258,19 @@ fn matched_title<T>(query: &str, item: &Item<T>) -> Vec<usize> {
 }
 
 /// The title with matched letters in the strong weight and full text colour; the rest regular.
-fn title_job(theme: &Theme, title: &str, matched: &[usize], selected: bool) -> egui::text::LayoutJob {
+fn title_job(theme: &Theme, title: &str, matched: &[usize], selected: bool, dim: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let plain = egui::TextFormat::simple(
         egui::FontId::new(theme::TEXT_UI + 0.5, egui::FontFamily::Proportional),
-        if selected || matched.is_empty() { theme.text } else { theme.text_dim },
+        if dim {
+            theme.text_faint
+        } else if selected || matched.is_empty() {
+            theme.text
+        } else {
+            theme.text_dim
+        },
     );
-    let hit = egui::TextFormat::simple(egui::FontId::new(theme::TEXT_UI + 0.5, fonts::strong_family()), theme.text);
+    let hit = egui::TextFormat::simple(egui::FontId::new(theme::TEXT_UI + 0.5, fonts::strong_family()), if dim { theme.text_dim } else { theme.text });
     let mut buf = String::new();
     let mut buf_hit = false;
     for (i, c) in title.chars().enumerate() {
@@ -274,7 +292,7 @@ mod tests {
     use super::*;
 
     fn items(titles: &[&str]) -> Vec<Item<usize>> {
-        titles.iter().enumerate().map(|(i, t)| Item { title: (*t).to_owned(), detail: String::new(), group: "", payload: i }).collect()
+        titles.iter().enumerate().map(|(i, t)| Item { title: (*t).to_owned(), detail: String::new(), group: "", payload: i, unavailable: None }).collect()
     }
 
     #[test]
@@ -301,10 +319,10 @@ mod tests {
     fn matched_letters_are_found_in_the_title() {
         assert_eq!(matched_chars("ra", "Run all"), vec![0, 4]);
         assert!(matched_chars("zz", "Run all").is_empty());
-        let it = Item { title: "Save".to_owned(), detail: String::new(), group: "File", payload: 0 };
+        let it = Item { title: "Save".to_owned(), detail: String::new(), group: "File", payload: 0, unavailable: None };
         assert_eq!(matched_title("sa", &it), vec![0, 1]);
         assert_eq!(matched_title("fsa", &it), vec![0, 1], "letters in the group are not marked in the title");
-        let it = Item { title: "Strict names".to_owned(), detail: String::new(), group: "Settings", payload: 0 };
+        let it = Item { title: "Strict names".to_owned(), detail: String::new(), group: "Settings", payload: 0, unavailable: None };
         assert_eq!(matched_title("sa", &it), vec![0, 8], "the title alone is preferred");
     }
 
