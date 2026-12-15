@@ -1214,3 +1214,15 @@ fn solve_clears_denominators_after_a_substitution() {
     // every root satisfies the equation
     assert_eq!(ev("[N(exp(r) + exp(-r) - 3) < 1e-9 for r in solve(exp(x) + exp(-x) - 3, x)]"), "[True, True]");
 }
+
+#[test]
+fn logarithms_of_numbers_combine_through_primes() {
+    assert_eq!(ev("simplify(log(1/2) + log(2)/2)"), "-log(2)/2");
+    assert_eq!(ev("simplify(log(2)/2 + log(3)/2 - log(4)/2)"), "-log(2)/2 + log(3)/2");
+    assert_eq!(ev("integrate(tan(x), (x, 0, pi/4))"), "log(2)/2");
+    assert_eq!(ev("integrate(tan(x), (x, 0, pi/3))"), "log(2)");
+    assert_eq!(ev("integrate(1/(x**2 - 1), (x, 2, 3))"), "-log(2)/2 + log(3)/2");
+    // a lone log(6) is left as it is, and the values are unchanged
+    assert_eq!(ev("simplify(log(6))"), "log(6)");
+    assert_eq!(ev("abs(N(integrate(1/(x**2 - 1), (x, 2, 3))) - 0.1438410362258905) < 1e-12"), "True");
+}
