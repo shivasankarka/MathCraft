@@ -16,6 +16,7 @@ mod app_tabs;
 mod app_view;
 mod app_workspace;
 mod cell_view;
+mod colour;
 mod complete;
 mod completion_ui;
 mod diff;
@@ -130,6 +131,8 @@ enum Cmd {
     ToggleVim,
     TogglePretty,
     Accent(Option<&'static str>),
+    /// An accent typed as `#rrggbb`.
+    CustomAccent(String),
     ReloadTheme,
     ToggleStrict,
     AddCell(CellKind),
