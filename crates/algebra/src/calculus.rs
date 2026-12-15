@@ -1284,6 +1284,12 @@ pub fn integrate_definite(e: &Expr, x: &Expr, a: &Expr, b: &Expr) -> MathResult<
 /// [`integrate_definite`] using what is declared about the other symbols.
 pub fn integrate_definite_with(e: &Expr, x: &Expr, a: &Expr, b: &Expr, asm: &Assumptions) -> MathResult<Expr> {
     require_symbol(x)?;
+    if a.is_zero()
+        && *b == Expr::infinity()
+        && let Some(v) = log_times_rational(e, x)?
+    {
+        return Ok(v);
+    }
     let none = |_: &str| None;
     let antiderivative = match int(e, x, 0)? {
         Some(f) => Some(f),
@@ -1539,6 +1545,47 @@ fn single_fraction(e: &Expr) -> MathResult<Expr> {
         return Err(MathError::domain("division by zero"));
     }
     crate::rational::cancel(&n.div(&d))
+}
+
+/// `log(x)*R(x)` over `(0, oo)` for two kinds of rational `R`. The denominator of `R` must have coefficients of one sign
+/// and a nonzero constant term (so no pole on `[0, oo)`) and exceed the numerator's degree by two, which makes the
+/// integral converge absolutely. Then
+/// - if `R(1/x)/x**2 == R(x)`, substituting `x -> 1/x` turns the integral into its own negative, so it is 0;
+/// - `c/(x**2 + b)` gives `c*pi*log(b)/(4*sqrt(b))` (put `x = sqrt(b)*u`: the `log(u)` part is the previous case).
+fn log_times_rational(e: &Expr, x: &Expr) -> MathResult<Option<Expr>> {
+    let Kind::Mul(fs) = e.kind() else { return Ok(None) };
+    let log_x = Expr::call("log", vec![x.clone()]);
+    let rest: Vec<Expr> = fs.iter().filter(|f| **f != log_x).cloned().collect();
+    if rest.len() + 1 != fs.len() {
+        return Ok(None);
+    }
+    let r = Expr::mul(rest);
+    let Ok(whole) = single_fraction(&r) else { return Ok(None) };
+    let (num, den) = split_fraction(&whole);
+    let (num, den) = (expand(&num)?, expand(&den)?);
+    let (Some(n), Some(d)) = (to_poly(&num, x)?, to_poly(&den, x)?) else { return Ok(None) };
+    let values: Option<Vec<f64>> = d.iter().map(|c| eval_f64(c, &|_| None).ok()).collect();
+    let Some(values) = values else { return Ok(None) };
+    let one_sign = values.iter().all(|v| *v >= 0.0) || values.iter().all(|v| *v <= 0.0);
+    if !one_sign || values.first().is_none_or(|v| *v == 0.0) || d.len() < n.len() + 2 || values.last().is_none_or(|v| *v == 0.0) {
+        return Ok(None);
+    }
+    let inverted = subs(&r, &[(x.clone(), Expr::pow(x, &Expr::int(-1)))])?.div(&Expr::pow(x, &Expr::int(2)));
+    if let Ok(gap) = single_fraction(&Expr::add(vec![inverted, r.neg()]))
+        && gap.is_zero()
+    {
+        return Ok(Some(Expr::zero()));
+    }
+    if let ([c], [d0, d1, d2]) = (n.as_slice(), d.as_slice())
+        && d1.is_zero()
+    {
+        let scale = d0.div(d2);
+        let Some(half) = Expr::rational(1, 2) else { return Ok(None) };
+        let value =
+            Expr::mul(vec![c.div(d2), Expr::pi(), Expr::call("log", vec![scale.clone()])]).div(&Expr::mul(vec![Expr::int(4), Expr::pow(&scale, &half)]));
+        return Ok(Some(crate::simplify::simplify(&value)?));
+    }
+    Ok(None)
 }
 
 /// Taylor coefficients `f^(k)(x0) / k!` for `k = 0..=order`.
