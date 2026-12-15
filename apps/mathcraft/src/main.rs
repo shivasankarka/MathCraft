@@ -41,6 +41,7 @@ mod plot_png;
 mod plot_view;
 mod session;
 mod settings;
+mod settings_page;
 mod sidebar;
 mod slider;
 mod start;
@@ -130,6 +131,8 @@ enum Cmd {
     ToggleFocus,
     /// Show the window listing the keyboard shortcuts.
     KeyList,
+    /// Open the settings page.
+    Settings,
     Functions,
     Symbols,
     Changes,
@@ -193,7 +196,14 @@ struct App {
     ctx: egui::Context,
     show_help: bool,
     show_symbols: bool,
-    show_keys: bool,
+    /// The settings page: open, which section, the search text, and the key being chosen.
+    show_settings: bool,
+    settings_section: settings_page::Section,
+    settings_query: String,
+    settings_focus_search: bool,
+    key_capture: Option<settings_page::Capture>,
+    key_note: Option<String>,
+    accent_input: String,
     /// The find-and-replace window, when open.
     find: Option<find::State>,
     /// The system menu bar (macOS), which then takes the place of the toolbar menus.
