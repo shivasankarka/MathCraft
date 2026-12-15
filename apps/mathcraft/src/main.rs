@@ -123,6 +123,8 @@ enum Cmd {
     Mode(RunMode),
     View(View),
     ToggleSidebar,
+    /// Hide the menus, tabs, sidebar and status bar, leaving the notebook.
+    ToggleFocus,
     Functions,
     Symbols,
     Changes,
@@ -187,6 +189,10 @@ struct App {
     native_menu: Option<native_menu::NativeMenu>,
     changes: Option<Changes>,
     show_actions: bool,
+    /// Focus mode: only the notebook is shown.
+    focus_mode: bool,
+    /// Until when (egui time) the hint about leaving focus mode is shown.
+    focus_hint_until: f64,
     help_filter: String,
     status: String,
     last_title: String,
