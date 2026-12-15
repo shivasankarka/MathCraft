@@ -1431,6 +1431,16 @@ fn an_increasing_sum_of_exponentials_says_where_its_real_root_is() {
 }
 
 #[test]
+fn definite_trig_integrals_are_real_where_cosine_is_negative() {
+    // reference values from a midpoint rule with 20000 points
+    for (f, want) in [("tan(x)**3", -1.510_380_64f64), ("1/cos(x)**3", -3.244_021_55), ("sin(x)**2/cos(x)", -0.613_206_87)] {
+        let out = ev(&format!("N(integrate({f}, (x, 2, 3)))"));
+        let v: f64 = out.parse().unwrap_or(f64::NAN);
+        assert!((v - want).abs() < 1e-6, "{f}: {out}");
+    }
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
