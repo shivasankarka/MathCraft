@@ -1312,6 +1312,24 @@ fn arithmetic_with_infinity_gives_infinity_or_zero() {
 }
 
 #[test]
+fn square_root_quotients_at_infinity_take_their_sign_from_the_leading_terms() {
+    for (code, want) in [
+        ("limit(sqrt(x**2 + 1)/x, x, oo)", "1"),
+        ("limit(sqrt(x**2 + 1)/x, x, -oo)", "-1"),
+        ("limit(x/sqrt(x**2 + 1), x, -oo)", "-1"),
+        ("limit(sqrt(4*x**2 + x)/(2*x + 1), x, -oo)", "-1"),
+        ("limit(sqrt(2*x**2 + 1)/x, x, -oo)", "-sqrt(2)"),
+        ("limit(x**3/sqrt(x**4 + 1), x, -oo)", "-oo"),
+        ("limit(sqrt(x**2 + 1)/x**2, x, -oo)", "0"),
+    ] {
+        assert_eq!(ev(code), want, "{code}");
+    }
+    // the values agree with the function far out
+    let far = ev("N(sqrt(4*x**2 + x)/(2*x + 1)).subs(x, -10**8)");
+    assert!(far.starts_with("-1.0"), "{far}");
+}
+
+#[test]
 fn exponentials_beat_powers_at_infinity() {
     assert_eq!(ev("limit(exp(x)/x**10, x, oo)"), "oo");
     assert_eq!(ev("limit(exp(2*x)/x**12, x, oo)"), "oo");
