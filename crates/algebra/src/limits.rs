@@ -578,7 +578,71 @@ fn exp_dominance(num: &Expr, den: &Expr, x: &Expr, asm: &Assumptions) -> MathRes
     Ok(Some(if a > b { Lim::Inf(sp * sq) } else { Lim::Fin(Expr::zero()) }))
 }
 
+/// The sign of a product of polynomials and square roots of polynomials as `x -> s*oo`, and whether a root is in it.
+/// `None` when a factor is anything else, or a root's argument is not eventually positive.
+fn root_sign(e: &Expr, x: &Expr, s: i8, asm: &Assumptions) -> MathResult<Option<(i8, bool)>> {
+    let lead = |p: &Expr| -> MathResult<Option<i8>> {
+        let Some(c) = to_poly(p, x)? else { return Ok(None) };
+        let n = c.len().saturating_sub(1);
+        Ok(c.last().and_then(|c| signed(c, asm)).map(|v| v * if s < 0 && n % 2 == 1 { -1 } else { 1 }))
+    };
+    let (mut sign, mut root) = (1i8, false);
+    let factors = match e.kind() {
+        Kind::Mul(fs) => fs.clone(),
+        _ => vec![e.clone()],
+    };
+    for f in &factors {
+        if let Some((c, p)) = sqrt_term(f) {
+            let (Some(sc), Some(sp)) = (signed(&c, asm), lead(&p)?) else { return Ok(None) };
+            if sp <= 0 || sc == 0 {
+                return Ok(None);
+            }
+            (sign, root) = (sign * sc, true);
+        } else if let Some(v) = lead(f)? {
+            if v == 0 {
+                return Ok(None);
+            }
+            sign *= v;
+        } else {
+            return Ok(None);
+        }
+    }
+    Ok(Some((sign, root)))
+}
+
+/// A quotient with a square root of a polynomial, such as `sqrt(x**2 + 1)/x`, as `x -> s*oo`. Its square is a rational
+/// function with a limit `L`, and the quotient itself has the sign of its factors' leading terms, so it tends to
+/// `sign*sqrt(L)` (or to infinity when `L` does). `None` when the quotient is not of that form.
+fn root_ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32, asm: &Assumptions) -> MathResult<Option<Lim>> {
+    let (Some((sn, rn)), Some((sd, rd))) = (root_sign(num, x, s, asm)?, root_sign(den, x, s, asm)?) else { return Ok(None) };
+    if !(rn || rd) {
+        return Ok(None);
+    }
+    let sq = |e: &Expr| Expr::pow(e, &Expr::int(2));
+    let square = expand(&sq(num))?.div(&expand(&sq(den))?);
+    let Ok(cancelled) = crate::rational::cancel(&square) else { return Ok(None) };
+    let (n2, d2) = split_fraction(&cancelled);
+    if to_poly(&n2, x)?.is_none() || to_poly(&d2, x)?.is_none() {
+        return Ok(None);
+    }
+    let sign = sn * sd;
+    Ok(Some(match ratio(&n2, &d2, x, s, depth + 1, asm)? {
+        Lim::Inf(_) => Lim::Inf(sign),
+        Lim::Fin(l) => match signed(&l, asm) {
+            Some(0) => Lim::Fin(Expr::zero()),
+            Some(1) => {
+                let root = Expr::pow(&l, &Expr::rational(1, 2).ok_or_else(unsupported)?);
+                Lim::Fin(if sign < 0 { root.neg() } else { root })
+            }
+            _ => return Ok(None),
+        },
+    }))
+}
+
 fn ratio(num: &Expr, den: &Expr, x: &Expr, s: i8, depth: u32, asm: &Assumptions) -> MathResult<Lim> {
+    if let Some(l) = root_ratio(num, den, x, s, depth, asm)? {
+        return Ok(l);
+    }
     if s > 0
         && let Some(l) = exp_dominance(num, den, x, asm)?
     {
