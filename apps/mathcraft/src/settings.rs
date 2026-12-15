@@ -134,8 +134,11 @@ pub fn themes(dir: Option<&Path>, accent: Option<&str>) -> (Theme, Theme) {
         light.override_colors(o);
     }
     if let Some((d, l)) = accent.and_then(accent_colors) {
-        dark.accent = d;
-        light.accent = l;
+        // a colour typed in as hex is nudged along lightness until it reads on each theme's page (4.5:1, hue kept);
+        // the presets were chosen by hand and stay as they are
+        let custom = accent.is_some_and(|a| parse_hex(a).is_some());
+        dark.accent = if custom { crate::colour::legible_on(d, dark.bg, 4.5) } else { d };
+        light.accent = if custom { crate::colour::legible_on(l, light.bg, 4.5) } else { l };
     }
     (dark, light)
 }
@@ -175,6 +178,15 @@ mod tests {
         assert_eq!(light.bg, Theme::light().bg);
         assert_eq!(dark.accent, Color32::from_rgb(255, 150, 70));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_typed_accent_is_made_legible_but_a_preset_is_not() {
+        let (dark, light) = themes(None, Some("#141e78"));
+        assert!(crate::colour::contrast(dark.accent, dark.bg) >= 4.5, "navy on the dark page");
+        assert!(crate::colour::contrast(light.accent, light.bg) >= 4.5);
+        let (dark, _) = themes(None, Some("purple"));
+        assert_eq!(dark.accent, Color32::from_rgb(168, 128, 255));
     }
 
     #[test]
