@@ -4,6 +4,7 @@ User-facing changes per version. Planning notes and status live in `refs/` (not 
 
 ## 0.8.0 (unreleased)
 
+- `oo/2`, `2*oo` and `oo + 5` are now `oo`, `1/oo` is `0`, and `5 - oo` is `-oo`, instead of staying as written.
 - Fixed: a pole at a fixed place with a symbolic end of integration could be assumed to lie outside the interval. `integrate(1/x**2, (x, t, 1))` gave `1/t - 1` for any `t`, which is right only for `t > 0`. It now says that where the pole lies is not known and names the declaration (`t = symbols('t', positive=True)` gives `1/t - 1`; a negative `t` reports divergence).
 - `summation` finds closed forms for a polynomial times a geometric term up to a symbolic bound: `summation(k*2**k, (k, 0, n))` is `2*n*2**n - 2*2**n + 2`, and `k**2*3**k` and `k*x**k` work too. Each form is checked against adding the terms in a test. A symbolic ratio is taken to differ from 1, as in the plain geometric sum.
 - A settings page (⌘, or Settings in the menu bar and the toolbar): Appearance (theme, accent colour with a field for any hex colour, interface size, reduce motion, tip of the day), Editor (Vim keys, superscript powers), Notebook (run mode and strict names, which belong to the notebook), and Keyboard. It has a search field that looks through names and descriptions and groups the matches by section. Changes apply at once.
