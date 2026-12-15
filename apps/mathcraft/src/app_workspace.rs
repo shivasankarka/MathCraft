@@ -57,6 +57,32 @@ impl App {
         ctx.request_repaint_after(every);
     }
 
+    /// Enter or leave focus mode. On entering, a hint about the way out shows for a few seconds.
+    pub(crate) fn toggle_focus(&mut self) {
+        self.focus_mode = !self.focus_mode;
+        let now = self.ctx.input(|i| i.time);
+        self.focus_hint_until = if self.focus_mode { now + 4.0 } else { 0.0 };
+    }
+
+    /// A quiet note at the bottom of the window, for a few seconds after entering focus mode, saying how to leave it.
+    pub(crate) fn focus_hint(&self, ctx: &egui::Context, theme: &Theme) {
+        let left = self.focus_hint_until - ctx.input(|i| i.time);
+        if left <= 0.0 {
+            return;
+        }
+        let keys = Self::shortcut(ctx, Modifiers::COMMAND | Modifiers::SHIFT, Key::M);
+        egui::Area::new(egui::Id::unique("focus-hint")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -18.0)).order(egui::Order::Foreground).interactable(false).show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(theme.surface)
+                .stroke(Stroke::new(1.0, theme.border_strong))
+                .corner_radius(theme::RADIUS_LARGE)
+                .shadow(theme.popup_shadow_small())
+                .inner_margin(Margin::symmetric(12, 7))
+                .show(ui, |ui| ui.label(RichText::new(format!("Focus mode. {keys} brings the menus back.")).size(theme::TEXT_SMALL).color(theme.text_dim)));
+        });
+        ctx.request_repaint_after(Duration::from_secs_f64(left.min(0.5)));
+    }
+
     pub(crate) fn toggle_sidebar(&mut self) {
         if self.folder.is_none() {
             self.open_folder();
