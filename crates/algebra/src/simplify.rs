@@ -13,7 +13,7 @@ pub fn simplify(e: &Expr) -> MathResult<Expr> {
     if e.size() > MAX_SIZE {
         return Ok(e.clone());
     }
-    let inner = denest_sqrt(&gamma_ratio(&pull_squares(&e.map_children(simplify)?)?)?)?;
+    let inner = rationalize(&denest_sqrt(&gamma_ratio(&pull_squares(&e.map_children(simplify)?)?)?)?)?;
     let expanded = expand(&inner)?;
     let mut candidates = vec![inner.clone(), expanded.clone(), trig(&inner)?, trig(&expanded)?, factor(&inner)?, factor(&expanded)?, reduce_trig(&expanded)?];
     if has_complex_exp(&expanded) {
@@ -566,4 +566,30 @@ fn rational_sqrt(e: &Expr) -> Option<Expr> {
         (n >= 0 && r.checked_mul(r)? == n).then_some(r)
     };
     Expr::rational(root(p)?, root(q)?)
+}
+
+/// `1/(a + b)` where `a` and `b` are rational multiples of square roots of rational numbers (or rational numbers) and
+/// `a**2 - b**2` is a nonzero rational: multiply by the conjugate, `1/(sqrt(2) - 1)` is `sqrt(2) + 1`.
+fn rationalize(e: &Expr) -> MathResult<Expr> {
+    guard(e)?;
+    let e = e.map_children(rationalize)?;
+    let Kind::Pow(base, k) = e.kind() else { return Ok(e) };
+    let Kind::Add(terms) = base.kind() else { return Ok(e) };
+    let [t1, t2] = terms.as_slice() else { return Ok(e) };
+    if *k != Expr::int(-1) {
+        return Ok(e);
+    }
+    let simple = |t: &Expr| {
+        let (_, body) = t.split_coeff();
+        body.is_one() || matches!(body.kind(), Kind::Pow(b, h) if *h == Expr::half() && b.as_num().is_some())
+    };
+    if !simple(t1) || !simple(t2) {
+        return Ok(e);
+    }
+    let conjugate = Expr::add(vec![t1.clone(), t2.neg()]);
+    let product = expand(&Expr::mul(vec![base.clone(), conjugate.clone()]))?;
+    if product.as_num().is_none() || product.is_zero() {
+        return Ok(e);
+    }
+    Ok(Expr::mul(vec![conjugate, Expr::pow(&product, &Expr::int(-1))]))
 }
