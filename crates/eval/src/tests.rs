@@ -1146,6 +1146,21 @@ fn poles_that_depend_on_parameters() {
 }
 
 #[test]
+fn a_fixed_pole_and_a_symbolic_end_need_the_sign_of_the_end() {
+    // this gave 1/t - 1 for any t, which is only right when t > 0
+    let src = "integrate(1/x**2, (x, t, 1))";
+    assert!(ev(src).contains("whether the pole at x = 0 lies inside the interval is not known"), "{}", ev(src));
+    assert!(ev(src).contains("symbols('t', positive=True)"));
+    assert_eq!(ev(&format!("t = symbols('t', positive=True)\n{src}")), "-1 + 1/t");
+    assert!(ev(&format!("t = symbols('t', negative=True)\n{src}")).contains("diverges"));
+    assert!(ev("integrate(1/x, (x, t, 1))").contains("not known"));
+    assert_eq!(ev("t = symbols('t', positive=True)\nintegrate(1/x, (x, t, 1))"), "-log(t)");
+    // no pole in the way: a symbolic end is fine as before, and so is a numeric interval
+    assert_eq!(ev("integrate(x**2, (x, t, 1))"), "-t**3/3 + 1/3");
+    assert_eq!(ev("integrate(1/x**2, (x, 2, 3))"), "1/6");
+}
+
+#[test]
 fn quadratic_roots_and_binomials_with_symbols() {
     assert_eq!(ev("solve(x**2 - 2*a*x + a**2 - b**2, x)"), "[a + b, a - b]");
     assert_eq!(ev("solve(x**2 - 2*a*x - 3, x)"), "[a + sqrt(a**2 + 3), a - sqrt(a**2 + 3)]");
