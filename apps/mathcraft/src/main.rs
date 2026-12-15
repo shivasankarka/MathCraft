@@ -42,6 +42,7 @@ mod session;
 mod settings;
 mod sidebar;
 mod slider;
+mod start;
 mod store;
 mod symbols;
 mod tabs;
@@ -133,6 +134,10 @@ enum Cmd {
     ToggleVim,
     TogglePretty,
     ToggleMotion,
+    /// Show the previous (-1) or next (1) tip on the start page.
+    TipStep(isize),
+    /// Show or hide the tip of the day.
+    ToggleTips,
     Accent(Option<&'static str>),
     /// An accent typed as `#rrggbb`.
     CustomAccent(String),
@@ -193,6 +198,9 @@ struct App {
     /// Focus mode: only the notebook is shown.
     focus_mode: bool,
     reduce_motion: bool,
+    /// Index of the tip shown on the start page, and whether tips are switched off.
+    tip: usize,
+    hide_tips: bool,
     /// Until when (egui time) the hint about leaving focus mode is shown.
     focus_hint_until: f64,
     help_filter: String,
