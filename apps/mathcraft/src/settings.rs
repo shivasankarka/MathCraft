@@ -165,7 +165,15 @@ mod tests {
 
     #[test]
     fn round_trips_and_ignores_junk() {
-        let s = Settings { vim: true, pretty_powers: false, appearance: ThemePreference::Dark, accent: Some("purple".into()), zoom: 1.25, reduce_motion: true, hide_tips: true };
+        let s = Settings {
+            vim: true,
+            pretty_powers: false,
+            appearance: ThemePreference::Dark,
+            accent: Some("purple".into()),
+            zoom: 1.25,
+            reduce_motion: true,
+            hide_tips: true,
+        };
         assert_eq!(Settings::parse(&s.to_json()), s);
         assert_eq!(Settings::parse(r#"{"zoom": 9}"#).zoom, ZOOM_RANGE.1);
         assert_eq!(Settings::parse(r#"{"zoom": "big"}"#).zoom, 1.0);
