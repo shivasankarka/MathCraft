@@ -25,15 +25,16 @@ pub struct OpenFile<'a> {
 const ROW: f32 = theme::ROW;
 const HEADER: f32 = 28.0;
 
-pub fn sidebar(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    folder: &Path,
-    tree: &[Node],
-    collapsed: &mut HashSet<PathBuf>,
-    open: &[OpenFile<'_>],
-    git: Option<&git::Status>,
-) -> Option<SideAction> {
+/// What is shown beside the tree: which files are open, their git marks, and whether the keyboard moves in.
+pub struct Context<'a> {
+    pub open: &'a [OpenFile<'a>],
+    pub git: Option<&'a git::Status>,
+    /// The keyboard should land on the open file's row (or the first row) this frame (F6).
+    pub take_focus: bool,
+}
+
+pub fn sidebar(ui: &mut egui::Ui, theme: &Theme, folder: &Path, tree: &[Node], collapsed: &mut HashSet<PathBuf>, cx: Context<'_>) -> Option<SideAction> {
+    let Context { open, git, take_focus } = cx;
     let mut action = None;
     ui.add_space(6.0);
     // The header: folder name on the left, its buttons on the right. The buttons are laid out first so a long name
@@ -71,7 +72,14 @@ pub fn sidebar(
                 });
             });
         }
-        rows(ui, &mut TreeCx { theme, collapsed, open, git: git.map(|g| (folder, g)) }, tree, 0, &mut action);
+        let mut cx = TreeCx { theme, collapsed, open, git: git.map(|g| (folder, g)), want_focus: take_focus, first: None };
+        rows(ui, &mut cx, tree, 0, &mut action);
+        // no open file to land on: the first row
+        if cx.want_focus
+            && let Some(id) = cx.first
+        {
+            ui.memory_mut(|m| m.request_focus(id));
+        }
         ui.add_space(8.0);
     });
     action
@@ -146,12 +154,19 @@ struct TreeCx<'a> {
     collapsed: &'a mut HashSet<PathBuf>,
     open: &'a [OpenFile<'a>],
     git: Option<(&'a Path, &'a git::Status)>,
+    /// The keyboard should land on the open file's row (or the first row) this frame.
+    want_focus: bool,
+    first: Option<egui::Id>,
 }
 
 fn rows(ui: &mut egui::Ui, cx: &mut TreeCx<'_>, nodes: &[Node], depth: usize, action: &mut Option<SideAction>) {
     let (theme, open, git) = (cx.theme, cx.open, cx.git);
     for node in nodes {
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+        cx.first.get_or_insert(resp.id);
+        if resp.has_focus() {
+            ui.painter().rect_stroke(rect.shrink2(vec2(4.0, 1.0)), theme::RADIUS, Stroke::new(1.5, theme.accent), egui::StrokeKind::Inside);
+        }
         let indent = 8.0 + depth as f32 * 14.0;
         match node {
             Node::Dir { path, name, children } => {
@@ -182,6 +197,10 @@ fn rows(ui: &mut egui::Ui, cx: &mut TreeCx<'_>, nodes: &[Node], depth: usize, ac
             Node::File { path, name } => {
                 let state = open.iter().find(|o| o.path == path.as_path());
                 let active = state.is_some_and(|s| s.active);
+                if active && cx.want_focus {
+                    resp.request_focus();
+                    cx.want_focus = false;
+                }
                 let row = rect.shrink2(vec2(4.0, 1.0));
                 if active {
                     ui.painter().rect_filled(row, theme::RADIUS, theme.selected_row());
