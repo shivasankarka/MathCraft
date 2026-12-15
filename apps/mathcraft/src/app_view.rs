@@ -55,13 +55,26 @@ impl App {
             self.last_title = title;
         }
 
-        let top = egui::Panel::top("toolbar")
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin { left: 10, right: 12, top: 7, bottom: 7 }))
-            .show(root, |ui| self.toolbar(ui, &theme));
-        self.toolbar_height = top.response.rect.height();
-        hairline(root, &theme, top.response.rect.x_range(), top.response.rect.bottom() - 0.5);
-        if self.show_actions {
+        let focus = self.focus_mode;
+        if focus && self.unified_title_bar {
+            // the window buttons still need a bar to sit in: a slim one with the notebook's name
+            let strip = egui::Panel::top("focus-strip")
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(theme.bg).inner_margin(Margin::symmetric(10, 7)))
+                .show(root, |ui| {
+                    ui.vertical_centered(|ui| ui.label(RichText::new(&name).size(theme::TEXT_UI).color(theme.text_faint)));
+                });
+            self.toolbar_height = strip.response.rect.height();
+        }
+        if !focus {
+            let top = egui::Panel::top("toolbar")
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin { left: 10, right: 12, top: 7, bottom: 7 }))
+                .show(root, |ui| self.toolbar(ui, &theme));
+            self.toolbar_height = top.response.rect.height();
+            hairline(root, &theme, top.response.rect.x_range(), top.response.rect.bottom() - 0.5);
+        }
+        if self.show_actions && !focus {
             let row = egui::Panel::top("actions")
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin { left: 12, right: 12, top: 4, bottom: 5 }))
@@ -71,7 +84,7 @@ impl App {
                 self.apply_action(act, root.ctx());
             }
         }
-        if self.order.len() > 1 {
+        if self.order.len() > 1 && !focus {
             let tabs: Vec<TabInfo> = self
                 .order
                 .iter()
@@ -95,13 +108,15 @@ impl App {
                 None => {}
             }
         }
-        let bottom = egui::Panel::bottom("status")
-            .show_separator_line(false)
-            .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin::symmetric(14, 4)))
-            .show(root, |ui| self.status_bar(ui, &theme));
-        hairline(root, &theme, bottom.response.rect.x_range(), bottom.response.rect.top() + 0.5);
+        if !focus {
+            let bottom = egui::Panel::bottom("status")
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(theme.chrome).inner_margin(Margin::symmetric(14, 4)))
+                .show(root, |ui| self.status_bar(ui, &theme));
+            hairline(root, &theme, bottom.response.rect.x_range(), bottom.response.rect.top() + 0.5);
+        }
 
-        if self.show_sidebar
+        if self.show_sidebar && !focus
             && let Some(folder) = self.folder.clone()
         {
             let tree = std::mem::take(&mut self.tree);
@@ -238,6 +253,9 @@ impl App {
             }
         }
 
+        if self.focus_mode {
+            self.focus_hint(ctx, &theme);
+        }
         if self.busy() {
             ctx.request_repaint_after(Duration::from_millis(120));
         }
