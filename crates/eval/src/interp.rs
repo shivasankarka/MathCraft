@@ -699,7 +699,28 @@ impl Interp<'_> {
         }
     }
 
+    /// `+1` or `-1` when `e` is a number times `oo`, else `None`.
+    fn infinite(e: &Expr) -> Option<i8> {
+        let (c, body) = e.split_coeff();
+        (body == Expr::infinity() && !c.is_zero()).then(|| if c.is_negative() { -1 } else { 1 })
+    }
+
+    /// `oo - oo`, `oo/oo` and `0*oo` have no value; the canonical form would turn them into 0, 1 and 0.
+    fn indeterminate(a: &Expr, op: BinOp, b: &Expr) -> Option<&'static str> {
+        let (ia, ib) = (Self::infinite(a), Self::infinite(b));
+        match op {
+            BinOp::Add if ia.is_some() && ib.is_some() && ia != ib => Some("oo - oo"),
+            BinOp::Sub if ia.is_some() && ia == ib => Some("oo - oo"),
+            BinOp::Div if ia.is_some() && ib.is_some() => Some("oo/oo"),
+            BinOp::Mul if (ia.is_some() && b.is_zero()) || (ib.is_some() && a.is_zero()) => Some("0*oo"),
+            _ => None,
+        }
+    }
+
     fn arith(&self, a: Expr, op: BinOp, b: Expr) -> R<Value> {
+        if let Some(form) = Self::indeterminate(&a, op, &b) {
+            return err(format!("indeterminate form ({form}): use limit() to find the value of such an expression"));
+        }
         // Plain numbers: combine them directly instead of building and re-canonicalising a sum or product.
         if let (Some(x), Some(y)) = (a.as_num(), b.as_num()) {
             let fast = match op {
