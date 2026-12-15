@@ -1481,8 +1481,71 @@ fn adaptive_simpson(f: &dyn Fn(f64) -> MathResult<f64>, a: f64, b: f64) -> MathR
 
 // ---- series and limits -------------------------------------------------------------------------------------------
 
+/// Whether some part of `e` divides by, or takes the logarithm of, something that is zero at `x = x0`. Checked before
+/// substituting, because `x**2*(1/x + 1)` at 0 collapses to `0` and would hide the division.
+fn singular_inside(e: &Expr, x: &Expr, x0: &Expr) -> MathResult<bool> {
+    let vanishes = |u: &Expr| -> MathResult<bool> {
+        if !u.contains(x) {
+            return Ok(false);
+        }
+        let at = subs(u, &[(x.clone(), x0.clone())])?;
+        Ok(has_singularity(&at) || crate::util::is_zero_expr(&at)?)
+    };
+    let here = match e.kind() {
+        Kind::Pow(b, k) if k.as_num().is_some_and(Num::is_negative) => vanishes(b)?,
+        Kind::Call(name, args) if &**name == "log" => match args.first() {
+            Some(u) => vanishes(u)?,
+            None => false,
+        },
+        _ => false,
+    };
+    if here {
+        return Ok(true);
+    }
+    for c in e.children() {
+        if singular_inside(&c, x, x0)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `e` as one numerator over one denominator, clearing nested reciprocals: `1/(1/x + 1)` is `x/(1 + x)`.
+fn single_fraction(e: &Expr) -> MathResult<Expr> {
+    fn parts(e: &Expr) -> (Expr, Expr) {
+        match e.kind() {
+            Kind::Add(ts) => ts.iter().map(parts).fold((Expr::zero(), Expr::one()), |(n, d), (tn, td)| {
+                if d == td {
+                    (Expr::add(vec![n, tn]), d)
+                } else {
+                    (Expr::add(vec![Expr::mul(vec![n, td.clone()]), Expr::mul(vec![tn, d.clone()])]), Expr::mul(vec![d, td]))
+                }
+            }),
+            Kind::Mul(fs) => fs.iter().map(parts).fold((Expr::one(), Expr::one()), |(n, d), (fnum, fden)| (Expr::mul(vec![n, fnum]), Expr::mul(vec![d, fden]))),
+            Kind::Pow(b, k) => match k.as_i64() {
+                Some(j) if j.unsigned_abs() <= 64 => {
+                    let ((n, d), p) = (parts(b), Expr::int(j.abs()));
+                    let (n, d) = (Expr::pow(&n, &p), Expr::pow(&d, &p));
+                    if j < 0 { (d, n) } else { (n, d) }
+                }
+                _ => (e.clone(), Expr::one()),
+            },
+            _ => (e.clone(), Expr::one()),
+        }
+    }
+    let (n, d) = parts(e);
+    let (n, d) = (expand(&n)?, expand(&d)?);
+    if d.is_zero() {
+        return Err(MathError::domain("division by zero"));
+    }
+    crate::rational::cancel(&n.div(&d))
+}
+
 /// Taylor coefficients `f^(k)(x0) / k!` for `k = 0..=order`.
 fn taylor_coefficients(e: &Expr, x: &Expr, x0: &Expr, order: u32) -> MathResult<Vec<Expr>> {
+    if singular_inside(e, x, x0)? {
+        return Err(MathError::domain("the function is not analytic at the expansion point"));
+    }
     let mut out = Vec::new();
     let mut deriv = e.clone();
     let mut fact = Expr::one();
@@ -1505,9 +1568,25 @@ pub fn series(e: &Expr, x: &Expr, x0: &Expr, order: u32) -> MathResult<Expr> {
     if order > 64 {
         return Err(MathError::too_large("series order is limited to 64"));
     }
+    if *x0 == Expr::infinity() || *x0 == Expr::infinity().neg() {
+        // an expansion in powers of 1/x: the Taylor series in t = 1/x at t = 0
+        let t = Expr::sym("_t");
+        let in_t = subs(e, &[(x.clone(), Expr::pow(&t, &Expr::int(-1)))])?;
+        let at_zero = series(&in_t, &t, &Expr::zero(), order).map_err(|_| MathError::domain("the function has no expansion in powers of 1/x at infinity"))?;
+        return subs(&at_zero, &[(t, Expr::pow(x, &Expr::int(-1)))]);
+    }
     let (shift, coeffs) = match taylor_coefficients(e, x, x0, order) {
         Ok(c) => (0, c),
-        Err(direct) => series_of_quotient(e, x, x0, order).map_err(|_| direct)?,
+        // as written, else as one fraction of polynomials (`1/(1/x + 1)` is `x/(1 + x)`)
+        Err(direct) => series_of_quotient(e, x, x0, order)
+            .or_else(|first| match single_fraction(e) {
+                Ok(q) if q != *e => match taylor_coefficients(&q, x, x0, order) {
+                    Ok(c) => Ok((0, c)),
+                    Err(_) => series_of_quotient(&q, x, x0, order),
+                },
+                _ => Err(first),
+            })
+            .map_err(|_| direct)?,
     };
     let dx = Expr::add(vec![x.clone(), x0.neg()]);
     Ok(Expr::add(coeffs.into_iter().enumerate().map(|(k, c)| Expr::mul(vec![c, Expr::pow(&dx, &Expr::int(k as i64 + shift))])).collect()))
