@@ -7,7 +7,8 @@ impl App {
         let path_given = path.is_some();
         let mut app = Self::with_context(cc.egui_ctx.clone(), path);
         app.unified_title_bar = cfg!(target_os = "macos");
-        app.native_menu = native_menu::NativeMenu::install(&cc.egui_ctx);
+        let keys = keymap::Keymap::load(settings::config_dir().as_deref());
+        app.native_menu = native_menu::NativeMenu::install(&cc.egui_ctx, &keys);
         app.load_settings(settings::config_dir());
         if let Some(p) = app.cur.path.clone() {
             // the file named on the command line was started before the config folder was known: show its saved results
@@ -15,6 +16,10 @@ impl App {
             app.replace_notebook(nb, Some(p));
         }
         app.load_session(path_given);
+        if let Some(note) = keys.notes.first() {
+            app.status = note.clone();
+        }
+        app.keys = keys;
         app
     }
 
@@ -289,10 +294,13 @@ impl App {
             ctx,
             show_help: false,
             show_symbols: false,
+            show_keys: false,
             find: None,
             changes: None,
             show_actions: true,
             focus_mode: false,
+            sidebar_focus: false,
+            keys: keymap::Keymap::default(),
             reduce_motion: false,
             tip,
             hide_tips: false,
