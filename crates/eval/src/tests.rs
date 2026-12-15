@@ -1250,3 +1250,17 @@ fn euler_cauchy_equations() {
         assert_eq!(ev(&code), "0", "a = {a}, b = {b}: {solved}");
     }
 }
+
+#[test]
+fn nested_square_roots_are_denested_when_a_rational_d_exists() {
+    assert_eq!(ev("simplify(sqrt(3 + 2*sqrt(2)))"), "sqrt(2) + 1");
+    assert_eq!(ev("simplify(sqrt(3 - 2*sqrt(2)))"), "sqrt(2) - 1");
+    assert_eq!(ev("simplify(sqrt(5 - 2*sqrt(6)))"), "-sqrt(2) + sqrt(3)");
+    assert_eq!(ev("simplify(sqrt(3 + 2*sqrt(2)) + sqrt(3 - 2*sqrt(2)))"), "2*sqrt(2)");
+    // the value is unchanged, and a root with no rational d stays nested
+    for (a, b, c) in [(3, 2, 2), (5, -2, 6), (2, 1, 3), (7, 4, 3), (6, 2, 5), (11, 6, 2)] {
+        let code = format!("abs(N(simplify(sqrt({a} + ({b})*sqrt({c})))) - N(sqrt({a} + ({b})*sqrt({c})))) < 1e-12");
+        assert_eq!(ev(&code), "True", "{a} {b} {c}");
+    }
+    assert_eq!(ev("simplify(sqrt(1 + sqrt(2)))"), "sqrt(1 + sqrt(2))".replace("1 + sqrt(2)", "sqrt(2) + 1"));
+}
