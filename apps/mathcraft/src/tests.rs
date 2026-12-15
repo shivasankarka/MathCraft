@@ -1477,3 +1477,38 @@ fn scroll_and_cursor_are_remembered_per_tab() {
     assert!(again.cur.restore_view.is_none(), "restored once");
     let _ = std::fs::remove_dir_all(cfg.parent().unwrap_or(&cfg));
 }
+
+#[test]
+fn palette_dims_commands_that_would_do_nothing_and_says_why() {
+    let ctx = egui::Context::default();
+    ctx.run_ui(egui::RawInput::default(), |_| {}).drop_without_applying_deltas();
+    let mut app = App::with_context(ctx.clone(), None);
+    let start = Instant::now();
+    while app.busy() || start.elapsed() < Duration::from_millis(200) {
+        frame(&ctx, &mut app);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(start.elapsed() < Duration::from_secs(60), "the welcome notebook did not finish");
+    }
+    let find = |app: &App, title: &str| app.commands(&ctx).into_iter().find(|i| i.title.starts_with(title)).map(|i| i.unavailable);
+    assert_eq!(find(&app, "Interrupt"), Some(Some("nothing is running".to_owned())));
+    assert_eq!(find(&app, "Redo cell"), Some(Some("nothing to redo".to_owned())));
+    assert_eq!(find(&app, "Changes since"), Some(Some("save the notebook first".to_owned())));
+    assert_eq!(find(&app, "Run all"), Some(None), "a command that works is not dimmed");
+    // a change of cells makes undo available
+    app.cur.checkpoint();
+    assert_eq!(find(&app, "Undo cell"), Some(None));
+}
+
+#[test]
+fn a_colour_typed_in_the_palette_can_become_the_accent() {
+    let ctx = egui::Context::default();
+    ctx.run_ui(egui::RawInput::default(), |_| {}).drop_without_applying_deltas();
+    let mut app = App::with_context(ctx.clone(), None);
+    app.palette.query = "#336699".into();
+    let item = app.commands(&ctx).into_iter().find(|i| matches!(i.payload, Cmd::CustomAccent(_))).expect("an accent entry");
+    assert_eq!(item.group, "Accent colour");
+    app.run_command(item.payload, &ctx);
+    assert_eq!(app.accent.as_deref(), Some("#336699"));
+    app.palette.query = "blue".into();
+    assert!(app.commands(&ctx).iter().all(|i| !matches!(i.payload, Cmd::CustomAccent(_))));
+}
