@@ -33,7 +33,7 @@ pub fn summation(f: &Expr, k: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Ex
     }
     if let Some(coeffs) = to_poly(f, k)? {
         if *b == Expr::infinity() {
-            return Ok(None);
+            return Err(MathError::domain("the series diverges (its terms do not go to zero)"));
         }
         let upper = Expr::add(vec![b.clone()]);
         let lower = Expr::add(vec![a.clone(), Expr::int(-1)]);
@@ -71,6 +71,11 @@ pub fn summation(f: &Expr, k: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Ex
     {
         return Ok(Some(v));
     }
+    if a.is_zero()
+        && let Some(v) = binomial_theorem(f, k, b)?
+    {
+        return Ok(Some(v));
+    }
     geometric(f, k, a, b)
 }
 
@@ -95,13 +100,21 @@ fn polynomial_times_geometric(f: &Expr, k: &Expr, a: &Expr, upper: Option<&Expr>
     }
     let Some((at, base, shift)) = found else { return Ok(None) };
     let rest = Expr::mul(factors.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, t)| t.clone()).collect());
-    if !rest.contains(k) || (upper.is_none() && !eval_f64(&base, &|_| None).is_ok_and(|v| v.abs() < 1.0)) {
+    if !rest.contains(k) {
         return Ok(None);
     }
     if upper.is_some() && base.is_one() {
         return Ok(None);
     }
+    // only a polynomial times r**k diverges for sure when |r| >= 1 (x**k/k with x = -1 converges, for one)
     let Some(coeffs) = to_poly(&rest, k)? else { return Ok(None) };
+    if upper.is_none() {
+        match eval_f64(&base, &|_| None) {
+            Ok(v) if v.abs() >= 1.0 => return Err(MathError::domain("the series diverges (the ratio is at least 1 in size)")),
+            Ok(_) => {}
+            Err(_) => return Ok(None),
+        }
+    }
     if coeffs.len() > 12 {
         return Ok(None);
     }
@@ -192,7 +205,12 @@ fn rational_tail(f: &Expr, k: &Expr, a: i64) -> MathResult<Option<Expr>> {
             total.push(Expr::mul(vec![c, Expr::add(vec![z, harmonic(a + m - 1, p).neg()])]));
         }
     }
-    if !is_zero_expr(&expand(&Expr::add(linear_sum))?)? {
+    let net = expand(&Expr::add(linear_sum))?;
+    if !is_zero_expr(&net)? {
+        // c/k terms that do not cancel leave a harmonic series, which diverges; a symbolic coefficient is not judged
+        if eval_f64(&net, &|_| None).is_ok_and(|v| v != 0.0) {
+            return Err(MathError::domain("the series diverges (it behaves like the harmonic series)"));
+        }
         return Ok(None);
     }
     Ok(Some(expand(&Expr::add(total))?))
@@ -257,6 +275,57 @@ fn geometric(f: &Expr, k: &Expr, a: &Expr, b: &Expr) -> MathResult<Option<Expr>>
     let top = Expr::pow(&base, &Expr::add(vec![b.clone(), Expr::one()]));
     let bottom = Expr::pow(&base, a);
     Ok(Some(Expr::mul(vec![c, Expr::add(vec![bottom, top.neg()])]).div(&one_minus)))
+}
+
+/// `sum(P(k) * binomial(n, k) * x**k, k = 0..n)` for a symbolic `n` (the upper bound): the binomial theorem
+/// `(1 + x)**n`, with `x d/dx` applied once per power of `k` (Graham, Knuth, Patashnik, Concrete Mathematics, 2nd ed.,
+/// eq. 5.13 for the series itself). `x` is a number or a symbol free of `k`; no `x` factor means 1.
+fn binomial_theorem(f: &Expr, k: &Expr, n: &Expr) -> MathResult<Option<Expr>> {
+    if n.as_i64().is_some() || n.contains(k) {
+        return Ok(None);
+    }
+    let factors: Vec<Expr> = match f.kind() {
+        Kind::Mul(fs) => fs.clone(),
+        _ => vec![f.clone()],
+    };
+    // the evaluator writes binomial(n, k) as Gamma(n + 1)/(Gamma(k + 1)*Gamma(n - k + 1))
+    let one = Expr::one();
+    let minus = Expr::int(-1);
+    let parts = [
+        Expr::call("Gamma", vec![Expr::add(vec![n.clone(), one.clone()])]),
+        Expr::pow(&Expr::call("Gamma", vec![Expr::add(vec![k.clone(), one.clone()])]), &minus),
+        Expr::pow(&Expr::call("Gamma", vec![Expr::add(vec![n.clone(), k.neg(), one])]), &minus),
+    ];
+    let mut rest = Vec::new();
+    let mut found = [false; 3];
+    let mut ratio = Expr::one();
+    for t in &factors {
+        if let Some(i) = parts.iter().position(|p| p == t) {
+            found[i] = true;
+        } else if let Kind::Pow(b0, e) = t.kind()
+            && e == k
+            && !b0.contains(k)
+        {
+            ratio = b0.clone();
+        } else {
+            rest.push(t.clone());
+        }
+    }
+    if found.contains(&false) {
+        return Ok(None);
+    }
+    let Some(coeffs) = to_poly(&Expr::mul(rest), k)? else { return Ok(None) };
+    if coeffs.len() > 8 || coeffs.iter().any(|c| c.contains(n)) {
+        return Ok(None);
+    }
+    let x = Expr::sym("_x");
+    let mut g = Expr::pow(&Expr::add(vec![Expr::one(), x.clone()]), n);
+    let mut total = Vec::new();
+    for c in &coeffs {
+        total.push(Expr::mul(vec![c.clone(), subs(&g, &[(x.clone(), ratio.clone())])?]));
+        g = Expr::mul(vec![x.clone(), crate::calculus::diff(&g, &x)?]);
+    }
+    Ok(Some(expand(&Expr::add(total))?))
 }
 
 /// `1/(k + m)` summed from `k = a` to a symbolic `n` for a rational `f` whose partial fractions are all `c/(k + m)` with
