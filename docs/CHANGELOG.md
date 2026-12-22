@@ -2,7 +2,7 @@
 
 User-facing changes per version. Planning notes and status live in `refs/` (not tracked).
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-12-22)
 
 - `integrate` does `log(x)*R(x)` over `(0, oo)` for `R = c/(x**2 + b)` and for rational `R` that is symmetric under `x -> 1/x`, such as `integrate(log(x)/(1 + x**2), (x, 0, oo))`.
 - When `solve` cannot do an increasing sum of exponentials such as `2**x + 3**x - 6`, the message says it has exactly one real solution and where.
